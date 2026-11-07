@@ -66,8 +66,9 @@ A UI shell is a client app in `apps/`. Code shared with other client apps goes i
 
 ```
 /apps/web/src
-  main.tsx             # entry point, builds contracts and use cases, renders the app
+  main.tsx             # entry point, builds config, contracts, use cases, and router, renders the app
   /common              # optional, shared across all modules
+    /units             # e.g. Config
   /module-name
     /pages
       /login
@@ -231,7 +232,8 @@ export {
 ## Routes
 
 Each module exposes a routes file that lazy loads pages. This keeps the initial bundle
-small by only loading a page when it is navigated to.
+small by only loading a page when it is navigated to. Route objects follow the router
+library in use, so they are framework units, not units of our own.
 
 ```ts
 // auth-routes.ts
@@ -239,11 +241,16 @@ small by only loading a page when it is navigated to.
 const LoginPage = lazy(() => import('./pages/login'))
 const RegisterPage = lazy(() => import('./pages/register'))
 
-export const authRoutes = [
+export const authRoutes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
 ]
 ```
+
+At [initialization](#initialization), the routes of every module are collected into one
+`routes` list, and the router is built from it. This keeps the full list of pages in the app
+in one place, the same as routes in the
+[server shell](./architecture-shell-server.md#routes).
 
 ---
 
@@ -286,6 +293,10 @@ The page error boundary must:
 3. Render a fallback in place of the page, while the rest of the app keeps working
 
 It never swallows an error silently.
+
+A page error boundary only catches errors thrown while rendering. Errors thrown later, such
+as in a command handler or an event handler, never reach it. See
+[Unexpected errors](#unexpected-errors).
 
 In React, error boundaries can only be class components. Use a library such as
 `react-error-boundary`, or keep a single shared class component at this edge, for example
@@ -346,6 +357,22 @@ const useLoginEffect = () => {
   })
 }
 ```
+
+---
+
+## Configuration
+
+Configuration, such as the API base URL, is read once at startup and parsed with a schema
+into a `Config` unit, the same as in the
+[server shell](./architecture-shell-server.md#configuration). It may come from build-time
+environment variables, such as `import.meta.env`, or from a config file fetched at startup.
+If it is invalid, the app shows a startup error instead of running half broken.
+
+Nothing outside initialization reads `import.meta.env` or other configuration sources
+directly. Whatever needs a configuration value receives it through deps.
+
+Everything in a client app's configuration is visible to anyone who opens the app. Never put
+secrets in it.
 
 ---
 
@@ -417,6 +444,7 @@ shell, data enters here:
 | WebSocket messages and third-party SDK callbacks | In the contract implementation or effect that receives them |
 | URL, route, and query parameters | Where they are read, with a parse operator such as `parseOrderFilters` |
 | Form input | When the form is submitted, in the page reducer, with a schema unit |
+| Environment variables and config files | At startup, into the `Config` unit |
 
 The contract implementation is the only place that knows what the backend sends. It turns
 both the success data and the errors into units:
@@ -489,9 +517,9 @@ export const createAuthUseCases = (contracts: AuthContracts): AuthUseCases => ({
 
 ## Initialization
 
-Contracts and use cases are built once, at initialization in `main.tsx`, outside the UI
-framework. Components and hooks never build them, so infrastructure such as API clients
-does not leak into them.
+Configuration, infrastructure, contracts, and use cases are built once, at initialization in
+`main.tsx`, outside the UI framework. Components and hooks never build them, so
+infrastructure such as API clients does not leak into them.
 
 Initialization is also where modules are wired together. When a use case in one module
 depends on a contract from another, it is passed in here.
@@ -499,10 +527,18 @@ depends on a contract from another, it is passed in here.
 ```tsx
 // main.tsx
 
-const apiClient = createApiClient(config)
+const config = parseConfig(import.meta.env).unwrap()
+const apiClient = createApiClient(config.apiBaseUrl)
 
 const authContracts = createAuthContracts({ apiClient })
 const authUseCases = createAuthUseCases(authContracts)
+
+const routes: RouteObject[] = [
+  ...authRoutes,
+  ...orderRoutes,
+]
+
+const router = createBrowserRouter(routes)
 
 createRoot(rootElement).render(
   <AuthUseCaseProvider useCases={authUseCases}>
@@ -636,6 +672,37 @@ exists only when it binds to a module-level store.
 
 ---
 
+## Unexpected errors
+
+Throwing is reserved for truly unexpected, unrecoverable situations. Errors thrown while
+rendering end up in the [page error boundary](#page-error-boundary). Errors thrown anywhere
+else, such as in a command handler, an event handler, or a timer, do not.
+
+Register a top-level handler for those at initialization, such as the browser's `error` and
+`unhandledrejection` events. It reports the error, for example to logs or error monitoring.
+It never swallows an error silently.
+
+---
+
+## Testing
+
+The UI shell follows the shell rules in [testing.md](./testing.md): at least 70% coverage,
+with mocking used sparingly.
+
+- **Page-level units**, such as state, actions, commands, and the reducer, are units. Test
+  them as pure operators. Most of a page's logic lives here, so most of its tests do too.
+- **Presentational components** are tested like pure functions: given these props, render
+  this, and report these events.
+- **Container components** get one test case that renders them with their providers.
+- **Hooks**, such as `useXEffect`, are kept thin. Test the wiring with use cases built from
+  plain functions.
+- **Contract implementations** are tested against a fake of the outside world at the
+  boundary, such as a fake HTTP server.
+
+See [Testing framework units](./testing.md#testing-framework-units).
+
+---
+
 ## Rules summary
 
 | Rule | Description |
@@ -645,7 +712,9 @@ exists only when it binds to a module-level store.
 | Errors stay values until the component | Only presentational components turn an error into text |
 | Unit operators can be called directly | Core operators are pure and immutable, so the shell may call them |
 | Outside world goes through use cases | Fetching or saving data always goes through a use case |
+| Configuration is parsed at startup | Into a `Config` unit, never read directly elsewhere, never holds secrets |
 | Contracts and use cases are built at initialization | Once per module in `main.tsx`, never inside components or hooks |
+| Routes are collected into one list | Every module's routes are collected into one `routes` list at initialization |
 | Reducer is a transformer | Lives in the state unit file, not in the store file |
 | Store exports are aliased | Destructure and alias createStore results for named exports |
 | Store is page-level by default | Module or app-level only when state is genuinely shared |
@@ -662,4 +731,5 @@ exists only when it binds to a module-level store.
 | Framework units follow the framework | Components, hooks, contexts, and stores follow the framework's best practices, such as [react.md](./react.md) |
 | Shell units may deviate | Purity and immutability can be relaxed when needed, kept contained |
 | Page error boundary | Mandatory, the outermost component of every page's `index.tsx` |
+| Unexpected errors outside rendering are caught at the top | A top-level handler reports errors the page error boundary cannot catch |
 | Testing | At least 70% coverage, mocking used sparingly, see [testing.md](./testing.md) |

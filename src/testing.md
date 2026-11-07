@@ -257,6 +257,10 @@ success, and an error. Parsing and error mapping live in DTO units and error ext
 which are tested as pure operators. See
 [architecture-shell-server.md](./architecture-shell-server.md#testing).
 
+Message handlers in a consumer app and jobs in a cron app follow the same rule. See
+[architecture-shell-consumer.md](./architecture-shell-consumer.md#testing) and
+[architecture-shell-cron.md](./architecture-shell-cron.md#testing).
+
 ---
 
 ## Summary

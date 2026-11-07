@@ -5,6 +5,74 @@ the [README](README.md#versioning).
 
 ---
 
+## 0.4.0 - 2026-11-08
+
+### Changed (breaking)
+
+**Core**
+
+- Events are saved by the same contract call as the change they describe. Never publish an
+  event with its own contract call after saving.
+- A module never imports another module's event unit. The reacting module parses the
+  message DTO into its own use case request.
+
+**UI shell**
+
+- Configuration is parsed once at startup into a `Config` unit, and never holds secrets.
+- The routes of every module are collected into one `routes` list at initialization.
+- A top-level handler, such as for the browser's `error` and `unhandledrejection` events,
+  reports unexpected errors that the page error boundary cannot catch.
+
+**Server shell**
+
+- Routes are built with a `Route` unit. The routes and middlewares of every module are
+  collected into one `routes` list and one `middlewares` list at initialization. A module
+  provides middlewares through `module-name-middlewares.ts`, which returns a list.
+- The app shuts down cleanly: it stops taking requests, finishes the ones in progress, then
+  closes its connections.
+
+### Added
+
+**New documents**
+
+- [architecture-shell-consumer.md](src/architecture-shell-consumer.md): configuration,
+  initialization and clean shutdown, subscriptions as a `Subscription` unit, message
+  handlers, message DTOs, message outcomes (`ack`, `retry`, `deadLetter`), error mapping
+  with `toMessageOutcome`, limited retries, duplicate messages, message order, the outbox
+  publisher, unexpected errors, and testing for consumer apps.
+- [architecture-shell-cron.md](src/architecture-shell-cron.md): platform schedulers,
+  configuration, initialization and clean shutdown, schedules as a `Schedule` unit, jobs,
+  time taken from the run, large jobs, job outcomes with `toJobOutcome`, missed and
+  repeated runs, overlapping runs, monitoring, unexpected errors, and testing for cron apps.
+
+**Core**
+
+- Events: an event is a unit owned by the module that saves it, with an `id`, the time it
+  happened, and the version of what it describes. The use case builds events with the event
+  unit's constructors. Events are used to reach other modules, and for slow or failing side
+  effects in the same module.
+
+**UI shell**
+
+- A Testing section, covering page-level units, components, hooks, and contract
+  implementations.
+
+**README**
+
+- Key terms for contract implementations, events, the outbox, DTOs, routes, handlers,
+  subscriptions, message outcomes, schedules, jobs, and job outcomes.
+
+**Naming**
+
+- `{module-name}-middlewares.ts` for the middlewares a module provides.
+- `{module-name}-subscriptions.ts` for the message subscriptions of a module. `-handler.ts`
+  and `-dto.ts` also cover message handlers and message DTOs.
+- `{module-name}-schedules.ts` for the job schedules of a module, and `{name}-job.ts` for a
+  scheduled job.
+- Events are named with an object and a past-tense verb, such as `orderPlaced`.
+
+---
+
 ## 0.3.0 - 2026-11-05
 
 ### Changed (breaking)

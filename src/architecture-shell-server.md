@@ -55,7 +55,7 @@ package. See [architecture-repository.md](./architecture-repository.md).
   main.ts                    # entry point, builds config, contracts, use cases, and server
   /common                    # optional, shared across all modules
     /middlewares
-    /units                   # e.g. Config, HttpResponse
+    /units                   # e.g. Config, HttpResponse, Route
   /module-name
     /handlers
       /place-order
@@ -79,6 +79,7 @@ package. See [architecture-repository.md](./architecture-repository.md).
     module-name-contracts.ts # all contract implementations of the module
     module-name-use-cases.ts # all use cases of the module
     module-name-routes.ts    # all routes of the module
+    module-name-middlewares.ts # optional, all middlewares the module provides
     index.ts
 ```
 
@@ -193,8 +194,11 @@ The core decides what must change together. Contract implementations make it hap
   work. It commits when the work returns `Ok`, and rolls back when the work returns `Err` or
   throws. Many database libraries only roll back on a throw, so the `Err` case must be
   handled on purpose.
-- **An event for another module** is saved in the same transaction as the change it
-  describes, in an outbox table. A separate process publishes it afterwards.
+- **A contract that receives events** saves them to an outbox table, in the same
+  transaction as the change they describe. Each event unit is turned into a message DTO
+  before it is saved. A separate process publishes it afterwards. See
+  [Events](./architecture-core.md#events) and the
+  [outbox publisher](./architecture-shell-consumer.md#outbox-publisher).
 
 Test these against a real database where practical. For example, save twice with the same
 version and check that the second save returns a conflict, or return an `Err` from the work
@@ -288,27 +292,81 @@ const orderUseCases = createOrderUseCases({
   findUserById: authContracts.findUserById,
 })
 
-const server = createServer({
-  middlewares: [createAuthenticationMiddleware(authUseCases)],
-  routes: [...createAuthRoutes(authUseCases), ...createOrderRoutes(orderUseCases)],
-})
+const middlewares: Middleware[] = [
+  ...createAuthMiddlewares(authUseCases),
+]
+
+const routes: Route[] = [
+  ...createAuthRoutes(authUseCases),
+  ...createOrderRoutes(orderUseCases),
+]
+
+const server = createServer({ middlewares, routes })
 
 server.listen(config.port)
+
+process.on('SIGTERM', async () => {
+  await server.close()
+  await database.close()
+})
 ```
+
+### Shutting down
+
+When the app is told to stop, it stops taking new requests, lets the requests it is already
+handling finish, and only then closes its connections. Without this, every deploy cuts off
+requests halfway.
 
 ---
 
 ## Routes
 
-Each module exposes a routes file that maps paths to handlers. It receives the module's use
-cases and passes them to each handler's constructor.
+A route connects one method and path to one handler. It is a shell unit in
+`/common/units`, so every module builds its routes the same way, and the server only ever
+sees a list of `Route`.
+
+```ts
+// /common/units/route/route.ts
+
+// --- Unit ---
+
+export type Route = {
+  method: HttpMethod
+  path: string
+  handler: HttpHandler
+}
+
+// --- Constructors ---
+
+export const createRoute = (method: HttpMethod, path: string, handler: HttpHandler): Route =>
+  ({ method, path, handler })
+```
+
+Each module exposes a routes file that lists its routes. It receives the module's use cases
+and passes them to each handler's constructor.
 
 ```ts
 // order-routes.ts
 
 export const createOrderRoutes = (useCases: OrderUseCases): Route[] => [
-  { method: 'POST', path: '/orders', handler: createPlaceOrderHandler(useCases) },
-  { method: 'POST', path: '/orders/:id/cancel', handler: createCancelOrderHandler(useCases) },
+  createRoute('POST', '/orders', createPlaceOrderHandler(useCases)),
+  createRoute('POST', '/orders/:id/cancel', createCancelOrderHandler(useCases)),
+]
+```
+
+At [initialization](#initialization), the routes of every module are collected into one
+`routes` list before the server is built. This keeps the full list of what the app serves
+in one place.
+
+Middlewares are collected the same way. A module that provides them exposes a middlewares
+file that returns a list, and initialization collects every module's list into one
+`middlewares` list.
+
+```ts
+// auth-middlewares.ts
+
+export const createAuthMiddlewares = (useCases: AuthUseCases): Middleware[] => [
+  createAuthenticationMiddleware(useCases),
 ]
 ```
 
@@ -445,8 +503,10 @@ coverage, with mocking used sparingly.
 | Parse at the edge | All data, including errors, is parsed into units where it enters |
 | Configuration is parsed at startup | Into a `Config` unit, never read directly elsewhere |
 | Contracts and use cases are built at initialization | Once per module in `main.ts`, never per request |
+| Shut down cleanly | Stop taking requests, finish the ones in progress, then close connections |
 | Contract implementations make changes happen together | One database transaction per contract, a version check for concurrent changes |
 | Transaction contracts roll back on `Err` | Not only when the work throws |
+| Routes map paths to handlers | A `Route` unit, one `module-name-routes.ts` per module, collected into one list at initialization |
 | Contract implementations name their tech | `{contract-name}.{tech}.ts`, such as `find-order-by-id.postgres.ts` |
 | Handlers are thin | Parse, call exactly one use case, map the result |
 | Input is parsed with DTOs | Every input is parsed before use, a failed parse is a `400` response |

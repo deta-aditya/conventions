@@ -229,6 +229,13 @@ type Section =
   | { kind: 'COUNTDOWN'; targetDate: string } // MACRO_CASE
 ```
 
+### Events: object and past-tense verb
+
+An event describes something that already happened, so its `kind` is the object followed by
+a verb in the past tense, such as `orderPlaced` or `paymentRefunded`. Never name an event
+like a command, such as `placeOrder`. See
+[architecture-core.md](./architecture-core.md#events).
+
 ---
 
 ## Use cases and contracts: verb and object
@@ -304,12 +311,16 @@ A file name has two kinds of suffix:
 | `{module-name}-contracts.ts` | All contract implementations of a module | `auth-contracts.ts` |
 | `{module-name}-use-cases.ts` | All use cases of a module | `auth-use-cases.ts` |
 | `{module-name}-routes.ts` | The routes of a module | `auth-routes.ts` |
+| `{module-name}-middlewares.ts` | The middlewares a module provides | `auth-middlewares.ts` |
+| `{module-name}-schedules.ts` | The job schedules of a module | `order-schedules.ts` |
+| `{module-name}-subscriptions.ts` | The message subscriptions of a module | `inventory-subscriptions.ts` |
 | `{name}-store.ts` | A store | `login-store.ts` |
 | `{component-name}-styles.ts` | The styles of a component | `text-input-styles.ts` |
 | `use-{name}.ts` | A hook | `use-login-effect.ts` |
-| `{name}-handler.ts` | A server request handler | `place-order-handler.ts` |
+| `{name}-handler.ts` | A server request handler or a message handler | `place-order-handler.ts` |
+| `{name}-job.ts` | A scheduled job | `expire-orders-job.ts` |
 | `{name}-middleware.ts` | A server middleware | `authentication-middleware.ts` |
-| `{name}-dto.ts` | A DTO schema unit | `place-order-request-dto.ts` |
+| `{name}-dto.ts` | A DTO schema unit, including message DTOs | `place-order-request-dto.ts` |
 | `{file-name}.test.ts` | Tests for the file of the same name | `find-user-by-id.http.test.ts` |
 | `{unit-name}.fixture.ts` | Test fixtures shared across test files | `user.fixture.ts` |
 | `index.ts` | The entry point of a directory, re-exporting its public parts | `index.ts` |
@@ -340,6 +351,7 @@ names. Once data crosses that boundary inward, the rules apply normally.
 | Type parameters | Single letter (`T`, `U`, `V`, ...) |
 | Booleans | Reads as yes/no question (`is`, `has`, `can`, ...) |
 | Union variant `kind` field | `camelCase` |
+| Events | Object and past-tense verb (`orderPlaced`) |
 | Contracts | Verb and object, named after the operation on the outside world |
 | Use cases | Domain verb and object, named after the business operation |
 | Files and directories | `kebab-case`, hyphen suffix for a related thing, dot suffix for a role |

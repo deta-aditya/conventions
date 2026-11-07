@@ -236,12 +236,111 @@ transaction never spans two modules.
 When two modules must both change, the first module saves its change and publishes an event.
 The event is saved in the same transaction as the change, so it is never lost. This is
 called the outbox pattern. The second module reacts to the event and makes its own change.
+See [Events](#events).
 
 ### 5. Never use hidden transactions
 
 Do not open a transaction somewhere outside the use case, such as once per request in a
 middleware, and let contracts pick it up without being told. It is invisible in the code,
 hard to test, and keeps transactions open longer than needed.
+
+---
+
+## Events
+
+An event is a record of something that happened, such as "order placed". The module that
+made it happen saves the event, and other code reacts to it later. The module that saves it
+does not know or care who reacts.
+
+Use an event when something should happen because of a change, but does not have to happen
+in the same transaction:
+
+- **Another module must react.** For example, the inventory module reserves stock after an
+  order is placed. See [Across modules](#4-across-modules-no-shared-transactions).
+- **A side effect in the same module may be slow or fail.** For example, sending a
+  confirmation email after an order is placed. The order is saved right away, and the email
+  is sent later, with its own retries.
+
+### Events are units
+
+An event is a unit owned by the module that saves it. A module usually has one
+discriminated union of all its events, such as `OrderEvent`, in `/units`.
+
+```ts
+// /units/order-event/order-event.ts
+
+// --- Unit ---
+
+export type OrderEvent =
+  | { kind: 'orderPlaced'; id: EventId; occurredAt: Date; orderId: OrderId; orderVersion: number; items: OrderItem[] }
+  | { kind: 'orderCancelled'; id: EventId; occurredAt: Date; orderId: OrderId; orderVersion: number }
+
+// --- Constructors ---
+
+export const createOrderPlaced = (order: PlacedOrder, id: EventId, now: Date): OrderEvent => ...
+export const createOrderCancelled = (order: CancelledOrder, id: EventId, now: Date): OrderEvent => ...
+```
+
+- **Named in the past tense**, since it describes something that already happened, such as
+  `orderPlaced`, never `placeOrder`.
+- **Every event has an `id`.** Readers use it to spot an event they have already handled.
+  See [Duplicate messages](./architecture-shell-consumer.md#duplicate-messages).
+- **It carries what readers need**, so they do not have to come back and ask. Keep it to the
+  facts of what happened, such as ids, amounts, and the time.
+- **It carries the version** of the thing it describes, such as `orderVersion`, so readers
+  can spot an event that arrives after a newer one. See
+  [Message order](./architecture-shell-consumer.md#message-order).
+- **The id and the time come in from outside**, like any other value that is not
+  deterministic. The use case receives them in its request or through a contract, and never
+  creates them itself.
+
+### The use case builds events
+
+The use case builds the events after the change, with the event's constructors. Transformers
+only change their own unit and know nothing about events.
+
+### Events are saved with the change
+
+The contract that saves the change also takes its events. This is
+[rule 1](#1-one-contract-per-change-that-must-happen-together): the change and its events
+must happen together, so they are one contract call. The shell saves the events to an outbox
+table in the same database transaction. The core never sees the word "outbox".
+
+```ts
+// --- Unit ---
+
+export type SavePlacedOrder = (request: SavePlacedOrderRequest) => Promise<Result<void, SaveError>>
+
+// SavePlacedOrderRequest = { order: PlacedOrder; stock: Array<Stock>; events: Array<OrderEvent> }
+```
+
+```ts
+// Inside a use case
+const placed = place(request.draft, request.now)
+if (placed.isErr()) return placed
+
+const events = [createOrderPlaced(placed.value, request.eventId, request.now)]
+
+return deps.savePlacedOrder({ order: placed.value, stock, events })
+```
+
+Never publish an event with its own contract call, such as `publishEvent`, after saving the
+change. If the save works and the publish fails, the event is lost, and nothing reacts.
+
+### Reacting to an event
+
+The module that reacts never imports the event unit of the module that saved it. Two
+modules' cores never import each other.
+
+1. The shell turns the event unit into a message DTO when it saves it to the outbox. Core
+   units never go over the wire as they are.
+2. The [outbox publisher](./architecture-shell-consumer.md#outbox-publisher) publishes the
+   message DTO.
+3. A [handler](./architecture-shell-consumer.md#handlers) in the reacting module parses the
+   message DTO into its own use case request, and calls its own use case.
+
+When the reacting module is the same module, such as for sending an email, the steps are
+the same.
 
 ---
 
@@ -268,3 +367,4 @@ The shell depends on all of the above. Nothing in the core depends on the shell.
 | Contracts | Function types for fetching external data | Units |
 | Use cases | Entry points for shell operations | Units, contract types, other use case types |
 | Transactions | One contract per change that must happen together, a version field for concurrent changes, a transaction contract only when needed | Contracts |
+| Events | Units for something that happened, built by the use case and saved by the same contract as the change | Units, contracts |

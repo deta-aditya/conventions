@@ -18,6 +18,7 @@ Turborepo monorepo. This applies even when the repository holds a single app.
   /web                # client app, UI shell
   /api                # server app, server shell
   /worker             # server app, consumer shell
+  /scheduler          # server app, cron shell
 /packages
   /lang               # polyfill
   /core               # core
@@ -32,8 +33,9 @@ Turborepo monorepo. This applies even when the repository holds a single app.
 ## Apps
 
 An app is a deployable shell. Each shell variant, such as the
-[UI shell](./architecture-shell-ui.md) or the [server shell](./architecture-shell-server.md),
-is deployed as one or more apps. The app is the
+[UI shell](./architecture-shell-ui.md), the [server shell](./architecture-shell-server.md),
+the [consumer shell](./architecture-shell-consumer.md), or the
+[cron shell](./architecture-shell-cron.md), is deployed as one or more apps. The app is the
 composition root: it wires contract implementations into use cases and owns the entry
 point.
 
