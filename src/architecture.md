@@ -1,21 +1,22 @@
 # Architecture
 
-This document serves as an overview of the architectural principles and structure used
-across the codebase. Each section links to a more detailed document covering its specific
-concerns.
+This document gives an overview of how the codebase is built. Each section links to a
+longer document with the details.
 
 ---
 
 ## Functional Core, Imperative Shell
 
-The codebase is divided into two layers.
+The codebase has two layers.
 
-**Functional Core** is where pure domain logic lives. No side effects, no framework imports,
-no IO. Everything here is deterministic: same input always produces same output.
+**The Functional Core** holds the business logic. It does no side effects. It does not
+import frameworks, and it never reads or writes anything outside the program, such as a
+database, a file, or the network. It is predictable: the same input always gives the same
+output.
 
-**Imperative Shell** is the outer layer that talks to the real world. React components, hooks,
-API calls, storage, timers, consumers, and cron jobs all live here. It orchestrates the core
-but contains no business logic itself.
+**The Imperative Shell** is the outer layer that talks to the real world. React components,
+hooks, API calls, storage, timers, queue consumers, and scheduled jobs all live here. It
+starts the work and calls the core, but holds no business logic itself.
 
 The shell depends on the core. The core never depends on the shell.
 
@@ -40,21 +41,21 @@ packages. Deployable shells are apps. Code shared between shells also goes in pa
 ```
 
 Every package belongs to one category: `polyfill`, `core`, `shell`, `client`, `server`, or
-`tooling`. The category is declared in the package's `package.json` and decides who may
-import it. An app is never imported, not even by
-another app. See [architecture-repository.md](./architecture-repository.md) for the
-categories and the full import rules.
+`tooling`. The category is declared in the package's `package.json`, and it decides who may
+import the package. An app is never imported, not even by another app. See
+[architecture-repository.md](./architecture-repository.md) for the categories and the full
+import rules.
 
 ---
 
 ## Modules
 
-The core is organized into modules, kept in core packages. Each module ideally corresponds
-to a single bounded context or domain space. Keeping a module aligned to one bounded
-context makes it easier to isolate or extract in the future.
+The core is split into modules, kept in core packages. Each module should cover one area of
+the business, such as orders or billing. In domain-driven design, this area is called a
+bounded context. Keeping a module to one area makes it easier to separate it later.
 
 ```
-/common        # optional shared kernel
+/common        # optional, shared by all modules
 /module-a
 /module-b
 /module-c
@@ -62,21 +63,20 @@ context makes it easier to isolate or extract in the future.
 
 ### Common module
 
-`common` is an optional shared kernel for primitives that are used across multiple modules,
-such as `Email`, `Money`, or `Pagination`. It sits at the bottom of the dependency chain.
-Any module can import from `common` directly.
+`common` is an optional module for small, basic units that several modules use, such as
+`Email`, `Money`, or `Pagination`. It sits at the bottom, and every module may import from it
+directly.
 
-Not every application needs a `common` module. It should only be introduced when there are
-genuinely shared primitives across multiple bounded contexts.
+Not every app needs `common`. Add it only when several modules really share the same units.
 
-### Inter-module interaction
+### How modules talk to each other
 
-Modules interact with each other through contracts, not through direct unit imports.
-A module exposes contracts as its public interface. Another module that needs data from
-it consumes those contracts. The shell is responsible for wiring the actual implementations.
+Modules talk to each other through contracts, not by importing each other's units. A module
+offers contracts as its public face. Another module that needs data from it uses those
+contracts. The shell connects each contract to its real implementation.
 
-Direct unit imports across module boundaries are not allowed. The one exception is `common`,
-which is designed to be a shared dependency and can always be imported directly.
+Importing units directly across modules is not allowed. The one exception is `common`, which
+exists to be shared, so any module can import it.
 
 ```
 module-a                    module-b
@@ -84,27 +84,28 @@ module-a                    module-b
   /contracts      <------     /use-cases
                          |      (depends on module-a's
                          |       contract type,
-                         |       shell wires the impl)
+                         |       shell connects the impl)
 ```
 
 ---
 
 ## Units
 
-A unit is a single exported type and all the operators that work on it. Units are the
-building block of every layer, not only the core. The core uses them for domain objects.
-The shell uses them for things like page state, actions, and commands.
+A unit is one exported type plus all the functions that work on it, called operators. Units
+are the basic building block of every layer, not only the core. The core uses them for
+business objects. The shell uses them for things like page state, actions, and commands.
 
-Core units must be pure and immutable. Shell units follow the same rules by default but may
-deviate when needed, such as when interacting with a third-party API. See
+Core units must be pure and immutable. That means an operator only works from its input and
+never changes anything. Shell units follow the same rules by default, but may break them when
+needed, such as when they call a third-party API. See
 [architecture-unit.md](./architecture-unit.md) for the full rules, including extensions.
 
 ---
 
 ## Core
 
-The core contains all pure domain logic organized into four strata. See
-[architecture-core.md](./architecture-core.md) for the full breakdown.
+The core holds all the business logic, in four layers. See
+[architecture-core.md](./architecture-core.md) for the details.
 
 ```
 /module-name
@@ -118,8 +119,8 @@ The core contains all pure domain logic organized into four strata. See
 
 ## Shell variants
 
-The shell has multiple variants depending on the runtime context. Each has its own
-structural conventions and concerns, and each is deployed as one or more apps.
+The shell comes in several variants, depending on where the code runs. Each variant has its
+own structure and its own concerns, and each is deployed as one or more apps.
 
 | Variant | Context |
 |---|---|
@@ -128,9 +129,9 @@ structural conventions and concerns, and each is deployed as one or more apps.
 | [Consumer Shell](./architecture-shell-consumer.md) | Message queue consumers |
 | [Cron Shell](./architecture-shell-cron.md) | Scheduled jobs |
 
-All shell variants share the same core principles. They implement contracts defined by the
-core, reach the outside world through use cases, keep orchestration thin with no
-business logic in the shell, and wire dependencies at the entry point.
+All shell variants follow the same principles. They implement the contracts the core
+defines, reach the outside world through use cases, stay thin with no business logic, and
+connect everything together once, where the app starts.
 
 ---
 
@@ -196,15 +197,39 @@ module (core)
 shell
   (implements contracts)
   (calls use cases)
-  (wires dependencies)
+  (connects the dependencies)
 ```
 
 From lowest to highest:
 
-1. Polyfill packages fill TS/stdlib gaps
-2. `common` contains shared primitives
+1. Polyfill packages fill gaps in TypeScript and its standard library
+2. `common` holds the basic units that several modules share
 3. Core extensions add operators to units the module does not own
-4. Core units are domain objects and their operators
-5. Core contracts describe external data the domain needs
-6. Core use cases are entry points for shell operations
-7. Shell orchestrates everything and talks to the real world
+4. Core units are business objects and their operators
+5. Core contracts describe the outside data the business needs
+6. Core use cases are what the shell calls to do an operation
+7. The shell connects everything and talks to the real world
+
+---
+
+## Summary
+
+| Rule | Description |
+|---|---|
+| Functional core, imperative shell | The core holds business logic and is pure, the shell talks to the real world |
+| Dependency direction | The shell depends on the core, the core never depends on the shell |
+| Root layout | Always `apps/` and `packages/`, see [architecture-repository.md](./architecture-repository.md) |
+| Package categories | `polyfill`, `core`, `shell`, `client`, `server`, `tooling`, declared in `package.json` |
+| Modules | One module per area of the business, kept in core packages |
+| Common module | Optional, only for basic units that several modules really share |
+| Module boundaries | Modules talk through contracts and never import each other's units, except from `common` |
+| Units | One exported type and its operators, used in every layer, see [architecture-unit.md](./architecture-unit.md) |
+| Purity and immutability | Required in the core, the default in the shell with contained exceptions |
+| Core layers | Extensions, units, contracts, and use cases, each depends only on the layers below |
+| Shell variants | UI, server, consumer, and cron, each with its own document |
+| Thin shell | No business logic, reaches the outside world through use cases |
+| Initialization | Everything is connected once, where the app starts |
+| Parse at the edge | All data, including errors, is turned into units where it enters the shell |
+| Parsing over casting | Check data with a parser, never trust it with `as` |
+| Parse failures | Expected errors, returned as `Result`, or `Option` when nothing more needs saying |
+| Testing | Core ideally 100% without mocks, shell at least 70% with mocking used sparingly, see [testing.md](./testing.md) |

@@ -1,13 +1,13 @@
 # React
 
-This foundation serves as a guideline for writing consistent and maintainable React code.
+Rules for writing React code that is consistent and easy to maintain. For how a React app is
+structured as a whole, see [Architecture: UI Shell](./architecture-shell-ui.md).
 
 ---
 
 ## Naming
 
-Components and Contexts should be in `PascalCase`. Hooks should be in `camelCase` with a
-`use` prefix.
+Components and contexts use `PascalCase`. Hooks use `camelCase` and start with `use`.
 
 ```tsx
 // ✅ DO
@@ -30,23 +30,23 @@ const countdown = () => { ... }         // missing use prefix
 
 ---
 
-## Centralize state
+## Keep state in one place
 
-Put state in a centralized location. This simplifies extracting reducer and selector
-functions, which are more testable and modular than logic blended inside components.
+Keep state in one central place, such as a store, instead of spread across components. The
+logic that changes state and reads from it can then live in plain functions outside the
+components, where it is easy to test and reuse.
 
-The state manager used is up to the project. What matters is that state lives in one place,
-not scattered across many local `useState` calls.
+Any state library will do. What matters is that the state lives in one place, not in many
+separate `useState` calls.
 
-Local state from `useState` is allowed when the component is fully isolated and the state
-does not need to be shared. Use it sparingly. Too many local states lead to
-synchronization problems between local and central state.
+Local state with `useState` is allowed when a component is fully on its own and nothing else
+needs the state. Use it rarely. The more local state there is, the more often it falls out of
+step with the central state.
 
-Also prefer other state sources where appropriate. URL query parameters, routes, and
-local storage are valid state containers. Read from them directly instead of mirroring them
-into React state, to avoid synchronization issues. Parse what you read into a unit before
-using it, since it comes from outside the app. See
-[Parse at the edge](./architecture.md#parse-at-the-edge).
+Some state already has a home outside React, such as URL query parameters, the route, and
+local storage. Read from those directly instead of copying them into React state, so there
+are not two copies to keep in step. Parse what you read into a unit before using it, since
+it comes from outside the app. See [Parse at the edge](./architecture.md#parse-at-the-edge).
 
 ```tsx
 // ✅ DO
@@ -88,14 +88,15 @@ const SomeComponent = () => {
 
 ## Context should have a provider and a usage hook
 
-Never expose a raw Context object for consumers to use with `useContext` directly. Always
-wrap it with a dedicated provider component and a usage hook. This keeps the Context
-implementation internal and gives consumers a clean, stable API.
+Never export a context object for other code to read with `useContext`. Wrap it in a
+provider component and a hook that reads it. The context object then stays hidden, and the
+code using it only sees a simple provider and hook that do not change when the inside does.
 
-The naming pattern is:
-- Context object: `XContext` (internal, not exported)
-- Provider component: `XProvider` (exported)
-- Usage hook: `useX` (exported)
+Name them like this:
+
+- Context object: `XContext`, not exported
+- Provider component: `XProvider`, exported
+- Usage hook: `useX`, exported
 
 ```tsx
 // ✅ DO
@@ -129,7 +130,7 @@ export const useUser = (): UserContextValue => {
 
 export const UserContext = createContext<UserContextValue | null>(null)
 
-// Consumer now has to use useContext(UserContext) directly
+// Every component now has to call useContext(UserContext) itself
 const SomeComponent = () => {
   const context = useContext(UserContext)
   // ...
@@ -140,20 +141,19 @@ const SomeComponent = () => {
 
 ## Keep infrastructure out of React
 
-Infrastructure such as API clients, storage, and third-party SDKs is built at
-initialization, outside React. It reaches React code only through use cases, which are
-injected via React Context. This keeps components decoupled from infrastructure and makes
-them easier to test.
+Infrastructure means the tools that talk to the outside world, such as API clients, storage,
+and third-party SDKs. It is built once when the app starts, outside React. React code only
+reaches it through use cases, which are passed in through a context. Components then do not
+depend on how data is fetched or saved, which also makes them easier to test.
 
-Only when an infrastructure item absolutely has to enter React, for example a third-party
-SDK whose React bindings need the instance, wrap it in a context first. Expose it through a
-provider and a usage hook like any other context. Never import it directly inside
-components or hooks.
+Sometimes a piece of infrastructure has to be inside React, such as a third-party SDK whose
+React tools need the SDK object. Only then, wrap it in a context first, with a provider and a
+usage hook like any other context. Never import it directly in components or hooks.
 
 ```tsx
 // ✅ DO
 
-// Infrastructure stays outside React. Only use cases are injected.
+// Infrastructure stays outside React. Only use cases are passed in.
 const useLoginEffect = () => {
   const { login } = useAuthUseCase()
   // ...
@@ -161,7 +161,7 @@ const useLoginEffect = () => {
 
 // ✅ DO
 
-// Only when infrastructure absolutely has to enter React, wrap it in a context first
+// Only when infrastructure has to be inside React, wrap it in a context first
 const AnalyticsContext = createContext<AnalyticsClient | null>(null)
 
 type AnalyticsProviderProps = PropsWithChildren<{ client: AnalyticsClient }>
@@ -183,37 +183,37 @@ export const useAnalytics = (): AnalyticsClient => {
 import { apiClient } from '@/infrastructure/apiClient'
 
 const useUserData = () => {
-  // Directly coupled to the infrastructure layer
+  // Tied directly to the API client
   return apiClient.getUser()
 }
 ```
 
 ---
 
-## Discourage `useEffect`
+## Avoid `useEffect`
 
-`useEffect` is often reached for when state needs to react to other state. This is usually a
-sign that the state model is wrong. The fix is derived state, moving logic upstream, or
-restructuring the data flow.
+People often reach for `useEffect` to update one piece of state when another changes. That
+usually means the state is shaped wrong. Instead, calculate the value from the state you
+already have, or change the state where the change starts.
 
-`useEffect` should only be used to synchronize with a truly external system: a DOM API, a
-WebSocket, a third-party library that lives outside React.
+Use `useEffect` only to keep React in step with something outside React, such as a browser
+API, a WebSocket, or a third-party library.
 
-When you find yourself writing `useEffect` to sync state with state, stop and ask: can this
-be derived? Can this be moved upstream?
+When you catch yourself writing `useEffect` to copy state into other state, stop and ask:
+can I calculate this instead? Can I change it where the change starts?
 
 See [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect) for
-further reading.
+more.
 
 ```tsx
 // ✅ DO
 
-// Derived value, no effect needed
+// Calculated from existing state, no effect needed
 const fullName = `${firstName} ${lastName}`
 
 // ✅ DO
 
-// Syncing with an external system is a valid use of useEffect
+// Keeping in step with something outside React is a good use of useEffect
 useEffect(() => {
   const socket = new WebSocket(url)
   socket.onmessage = (event) => { ... }
@@ -222,7 +222,7 @@ useEffect(() => {
 
 // ❌ DON'T
 
-// Syncing state with state
+// Copying state into other state
 useEffect(() => {
   setFullName(`${firstName} ${lastName}`)
 }, [firstName, lastName])
@@ -230,16 +230,16 @@ useEffect(() => {
 
 ---
 
-## Prefer new component over nested sub-component
+## Prefer a new component over a render function
 
-Avoid writing internal render functions that return JSX inside a component body. JSX is
-already less readable than plain TypeScript. Spreading render functions throughout the
-component body makes it worse.
+Do not write functions that return JSX inside a component. JSX is already harder to read
+than plain TypeScript, and render functions scattered through a component make it worse.
 
-If a piece of JSX is complex enough to extract, always make it a proper component, not an
-inline function.
+When a piece of JSX is worth pulling out, make it a real component, not a function inside
+another one.
 
-This is also noted as a pitfall in the [React official documentation](https://react.dev/learn/your-first-component#nesting-and-organizing-components).
+The [React documentation](https://react.dev/learn/your-first-component#nesting-and-organizing-components)
+warns about this too.
 
 ```tsx
 // ✅ DO
@@ -271,19 +271,18 @@ const SomeComponent = () => {
 
 ---
 
-## Keep components and hooks shallow
+## Keep components and hooks simple
 
-Components and hooks should not contain too many branches, loops, or state transformations
-inline. When the logic inside a component or hook becomes complex, extract it into plain
-functions.
+Components and hooks should not hold many `if`s, loops, or data changes. When the logic in
+a component or hook grows, move it into plain functions, such as the operators of a unit.
 
-The React layer should be responsible for rendering and wiring, not for heavy computation or
-business logic.
+React code is for showing things on screen and connecting the pieces. Heavy calculations and
+business rules belong elsewhere.
 
 ```tsx
 // ✅ DO
 
-// Logic extracted to a plain function
+// Logic moved into a plain function
 const buildChartData = (transactions: Transaction[]): ChartData => {
   // complex transformation here
 }
@@ -308,11 +307,10 @@ const TransactionChart = ({ transactions }: Props) => {
 
 ---
 
-## Prefix event handler props with `on`
+## Start event props with `on`
 
-Event handler props should be prefixed with `on`. This mirrors how HTML exposes event
-attributes (`onClick`, `onChange`) and makes it easy to distinguish data props from event
-props at a glance.
+Props that are called when something happens start with `on`. HTML does the same, with
+`onClick` and `onChange`, and it makes event props easy to tell apart from data props.
 
 ```tsx
 // ✅ DO
@@ -327,7 +325,7 @@ type SpecialInputProps = {
 // ❌ DON'T
 
 type SpecialInputProps = {
-  setValue: (value: string) => void    // not prefixed with on
+  setValue: (value: string) => void    // does not start with on
   whenSubmitted: (value: string) => void
   blur: () => void
 }
@@ -335,11 +333,11 @@ type SpecialInputProps = {
 
 ---
 
-## Prefix event handler functions with `handle`
+## Start event handler functions with `handle`
 
-Event handler function implementations should be prefixed with `handle`. This distinguishes
-the handler implementation from the prop it is passed to, making it clear which side is the
-contract and which is the implementation.
+Functions that respond to an event start with `handle`. The prop says what can happen, such
+as `onChange`. The function says what to do about it, such as `handleChange`. The two names
+then never get mixed up.
 
 ```tsx
 // ✅ DO
@@ -365,12 +363,11 @@ const SpecialInput = ({ value, onChange, onSubmit, onBlur }: SpecialInputProps) 
 
 ## Do not use `FC<Props>`
 
-Avoid typing components with `React.FC`, `React.FunctionComponent`, or `FunctionComponent`.
-These add an unnecessary layer of indirection and are inconsistent with how any other
-function is typed in the codebase.
+Do not type components with `React.FC`, `React.FunctionComponent`, or `FunctionComponent`.
+They add an extra layer for no gain, and no other function in the codebase is typed that way.
 
-Type the props parameter directly instead. This is more explicit, more consistent, and avoids
-the implicit `children` prop that `FC` used to include before React 18.
+Type the props parameter directly instead. It is clearer, matches every other function, and
+avoids the hidden `children` prop that `FC` added before React 18.
 
 ```tsx
 // ✅ DO
@@ -395,9 +392,10 @@ const Button: React.FC<ButtonProps> = ({ label, onClick }) => (
 
 ## Edge cases
 
-These rules may be broken when a third-party library requires special patterns. For example,
-some animation or form libraries have their own component or hook conventions. Only deviate
-at the integration boundary. Once the code moves inward, the rules apply normally.
+These rules may be broken when a third-party library needs its own patterns. For example,
+some animation or form libraries have their own way of writing components or hooks. Break
+the rule only in the code that connects to the library. Everywhere else, the rules apply as
+usual.
 
 ---
 
@@ -407,12 +405,12 @@ at the integration boundary. Once the code moves inward, the rules apply normall
 |---|---|---|
 | Component naming | `PascalCase` | `camelCase` or `MACRO_CASE` |
 | Hook naming | `camelCase` with `use` prefix | Missing prefix or `PascalCase` |
-| State | Centralize, use local state sparingly | Many scattered `useState` calls |
-| Context | Provider + usage hook, internal Context object | Expose raw Context to consumers |
-| Infrastructure | Keep outside React, wrap in a context only when absolutely needed | Import infrastructure directly |
-| `useEffect` | Sync with external systems only | Sync state with state |
-| Sub-components | Extract as proper components | Inline render functions |
-| Component complexity | Extract logic to plain functions | Heavy logic inline |
-| Event handler props | Prefix with `on` | Other prefixes or no prefix |
-| Event handler functions | Prefix with `handle` | Other prefixes or no prefix |
-| Component typing | Type props parameter directly | Use `FC<Props>` or `FunctionComponent<Props>` |
+| State | Keep in one place, local state rarely | Many separate `useState` calls |
+| Context | Provider and usage hook, hidden context object | Export the context object |
+| Infrastructure | Keep outside React, wrap in a context only when it has to be inside | Import infrastructure directly |
+| `useEffect` | Keep in step with things outside React only | Copy state into other state |
+| Sub-components | Pull out as real components | Render functions inside a component |
+| Component logic | Move into plain functions | Heavy logic inside the component |
+| Event props | Start with `on` | Other prefixes or no prefix |
+| Event handler functions | Start with `handle` | Other prefixes or no prefix |
+| Component typing | Type the props parameter directly | Use `FC<Props>` or `FunctionComponent<Props>` |

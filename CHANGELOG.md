@@ -5,6 +5,40 @@ the [README](README.md#versioning).
 
 ---
 
+## Unreleased
+
+### Added
+
+**README**
+
+- A getting started checklist for setting up a new repository or moving an existing one.
+
+**Architecture**
+
+- A Summary table at the end of [architecture.md](src/architecture.md), like the other documents have.
+
+### Fixed
+
+**Repository**
+
+- The conventions version examples use current versions.
+
+**Wording**
+
+- Every document in `src/` and the README now uses shorter sentences and everyday words.
+- Jargon such as "bounded context", "idempotent", "dead letter", "optimistic locking", and "mock" is explained where it first appears.
+- No rules changed in the plain-language pass.
+- Some headings were reworded, and links to them were updated.
+- The Rule column in the summary tables of the UI, server, consumer, and cron shell documents now holds short labels, with the full sentence in the Description column.
+- "Non-anemic" is now "Functions live with their type".
+- "Page composition root" is now "Page setup".
+- "Deterministic" in [testing.md](src/testing.md) is now "Predictable tests".
+- A few headings in [react.md](src/react.md) were shortened.
+- The UI shell Overview now explains the action, state, and command loop in a few words.
+- Core examples use `T[]` instead of `Array<T>` outside generics, following [typescript.md](src/typescript.md).
+
+---
+
 ## 0.4.0 - 2026-11-08
 
 ### Changed (breaking)

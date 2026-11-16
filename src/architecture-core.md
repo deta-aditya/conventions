@@ -6,14 +6,15 @@ This document covers the structure and rules for the Functional Core layer.
 
 ## Overview
 
-The core contains all pure domain logic. It has no side effects, no framework imports, and
-no IO. Everything in the core is deterministic: same input always produces same output.
+The core holds all the business logic. It has no side effects, imports no frameworks, and
+never reads or writes anything outside the program, such as a database or the network. It is
+predictable: the same input always gives the same output.
 
-The core lives in `core` packages, organized into modules. See
+The core lives in `core` packages, split into modules. See
 [architecture-repository.md](./architecture-repository.md) for how packages are laid out.
 
-A core module is organized into four directories, ordered from lowest to highest strata.
-Dependencies only flow upward. A lower stratum never depends on a higher one.
+A core module has four directories, stacked from the lowest layer to the highest. Each layer
+may only depend on the layers below it. A lower layer never depends on a higher one.
 
 ```
 /module-name
@@ -27,16 +28,18 @@ Dependencies only flow upward. A lower stratum never depends on a higher one.
 
 ## Polyfills
 
-Polyfills such as `Option<T>` and `Result<T, E>` do not live in core modules. They live in
-`polyfill` packages, which the core can import. See
+A polyfill is code that fills a gap in the language. `Option<T>` and `Result<T, E>` are
+examples. They do not live in core modules. They live in `polyfill` packages, which the core
+can import. See
 [architecture-repository.md](./architecture-repository.md#polyfill).
 
 ---
 
 ## Extensions
 
-Extensions add operators to a unit the module does not own. In the core, that is a language
-or stdlib type, a polyfill or library type, or a unit from `common`. See
+Extensions add operators to a unit the module does not own. In the core, that is a type from
+the language or its standard library, a type from a polyfill or library, or a unit from
+`common`. See
 [architecture-unit.md](./architecture-unit.md#extensions) for the full rules.
 
 ```
@@ -50,11 +53,12 @@ or stdlib type, a polyfill or library type, or a unit from `common`. See
 
 ## Units
 
-Units are the primary building block of the core. They follow all the rules in
+Units are the main building block of the core. They follow all the rules in
 [architecture-unit.md](./architecture-unit.md).
 
-Core units must be pure and immutable without exception. Unlike shell units, they never
-deviate from this rule.
+Core units must be pure and immutable, with no exceptions. Unlike shell units, they never
+break this rule. Pure means an operator only works from its input. Immutable means a value
+never changes after it is created.
 
 Because of that, unit tests in the core should ideally reach 100% coverage without any
 mocks. See [testing.md](./testing.md).
@@ -63,10 +67,11 @@ mocks. See [testing.md](./testing.md).
 
 ## Contracts
 
-A contract is a function type that describes what data the domain needs from the outside
-world, without specifying how it is fetched. The shell provides the implementation.
+A contract is a function type. It describes what the business needs from the outside world,
+such as "find a user by id", without saying how it is done. The shell provides the real code
+behind it.
 
-Contracts depend on units but not on use cases.
+Contracts depend on units, but not on use cases.
 
 ```
 /contracts
@@ -83,19 +88,20 @@ Contracts depend on units but not on use cases.
 export type FindUserById = (request: FindUserByIdRequest) => Promise<Option<FindUserByIdResponse>>
 ```
 
-No constructor, no deps. Just the contract. The shell wires the actual implementation.
+A contract has no constructor and no deps. It is only the type. The shell connects the real
+implementation to it.
 
 ---
 
 ## Use cases
 
-A use case is a function type representing a specific operation the shell wants to perform.
-Use cases are the entry point for any operation that needs the outside world. The shell
-may still call unit operators directly, since they are pure and immutable.
+A use case is a function type for one operation the shell wants to do, such as placing an
+order. It is the way in for any operation that needs the outside world. The shell may still
+call unit operators directly, since they are pure and immutable.
 
-Use cases orchestrate units and contracts to fulfill their operation. They depend on units,
-contract types, and other use case types, but never on their implementations. Composition
-of implementations is the shell's responsibility.
+A use case uses units and contracts to get its operation done. It depends on units, contract
+types, and other use case types, but never on their real implementations. Connecting the real
+implementations together is the shell's job.
 
 ```
 /use-cases
@@ -120,31 +126,33 @@ export const createSendWelcomeEmail = (deps: SendWelcomeEmailDeps): SendWelcomeE
   }
 ```
 
-Supporting files are created only when needed. Use cases can depend on other use case types
-via the deps type, making them composable. The shell wires the actual implementations.
+Add the supporting files only when you need them. A use case can depend on other use case
+types through its deps type, so use cases can be built on each other. The shell connects the
+real implementations.
 
 ---
 
 ## Transactions and consistency
 
-Sometimes several changes must happen together or not at all. For example, placing an order
-saves the order and reduces the stock. If only one of them is saved, the data is wrong.
+Sometimes several changes must happen together, or not at all. For example, placing an order
+saves the order and lowers the stock. If only one of them is saved, the data is wrong.
 
 The core decides **what** must change together. The shell decides **how**, for example with
-a database transaction. Use these rules, in this order.
+a database transaction. A database transaction groups several writes, so they either all
+succeed or none of them do. Use these rules, in this order.
 
 ### 1. One contract per change that must happen together
 
-This is the default. When several changes must happen together, make them one contract
-call. The use case builds everything that needs saving and hands it over in one go. The
-shell implementation saves it all inside one database transaction.
+This is the default. When several changes must happen together, make them one contract call.
+The use case builds everything that needs saving and hands it over in one go. The shell saves
+it all inside one database transaction.
 
 ```ts
 // --- Unit ---
 
 export type SavePlacedOrder = (request: SavePlacedOrderRequest) => Promise<Result<void, SaveError>>
 
-// SavePlacedOrderRequest = { order: Order; stock: Array<Stock> }
+// SavePlacedOrderRequest = { order: Order; stock: Stock[] }
 ```
 
 The core never sees the word "transaction". It only sees a contract that saves an order
@@ -153,11 +161,11 @@ together with its stock.
 ### 2. Concurrent changes: a version field
 
 Two requests may read the same data, change it, and save it at the same time. The second
-save would then silently overwrite the first. To prevent this, the unit carries a `version`
-number:
+save would then quietly overwrite the first. To prevent this, the unit carries a `version`
+number. This is called optimistic locking:
 
-- The shell saves a change only if the version is still the one that was read, and raises
-  the version when it does.
+- The shell saves a change only if the version is still the one that was read. When it
+  saves, it raises the version by one.
 - If someone else saved first, the contract returns `{ kind: 'conflict' }` as an error
   value, not an exception.
 - The use case decides what a conflict means: read again and retry, or return the conflict
@@ -189,20 +197,21 @@ for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 return Result.err({ kind: 'conflict' })
 ```
 
-Retrying is safe because unit operators are pure. Running `reserve` again has no side
-effects to repeat. Transformers leave `version` as it is. Only the shell raises it.
+Retrying is safe because unit operators are pure. Running `reserve` again changes nothing
+outside. Transformers leave `version` as it is. Only the shell raises it.
 
-This also works when a change spans more than one request, such as a user editing a form
-for several minutes. The form sends back the version it loaded, so a save based on old data
+This also works when a change takes more than one request, such as a user editing a form for
+several minutes. The form sends back the version it loaded. A save based on old data then
 returns a conflict instead of overwriting someone else's change.
 
 ### 3. A transaction contract, when the use case must control it
 
-Use this only when rules 1 and 2 are not enough, for example when a use case must read,
-decide, and write several things while nothing else changes them.
+Use this only when rules 1 and 2 are not enough, for example when a use case must read some
+data, decide what to do, and write several things, while nothing else can change that data in
+between.
 
-A transaction contract is a function type like any other contract. It takes the work to do,
-and gives that work the contracts it may use inside the transaction.
+A transaction contract is a function type like any other contract. It takes the work to do.
+It gives that work the contracts it may use inside the transaction.
 
 ```ts
 // --- Unit ---
@@ -231,18 +240,18 @@ not only when it throws. Expected errors are values, so most rollbacks come from
 ### 4. Across modules: no shared transactions
 
 A module is where consistency stops, the same way it is where direct imports stop. One
-transaction never spans two modules.
+transaction never covers two modules.
 
 When two modules must both change, the first module saves its change and publishes an event.
 The event is saved in the same transaction as the change, so it is never lost. This is
-called the outbox pattern. The second module reacts to the event and makes its own change.
-See [Events](#events).
+called the outbox pattern, because the event waits in an "outbox" table until it is sent. The
+second module reacts to the event and makes its own change. See [Events](#events).
 
 ### 5. Never use hidden transactions
 
-Do not open a transaction somewhere outside the use case, such as once per request in a
-middleware, and let contracts pick it up without being told. It is invisible in the code,
-hard to test, and keeps transactions open longer than needed.
+Do not open a transaction somewhere outside the use case, such as once for every request in a
+middleware, and let contracts quietly use it. You cannot see it in the code, it is hard to
+test, and it keeps the transaction open longer than needed.
 
 ---
 
@@ -250,7 +259,7 @@ hard to test, and keeps transactions open longer than needed.
 
 An event is a record of something that happened, such as "order placed". The module that
 made it happen saves the event, and other code reacts to it later. The module that saves it
-does not know or care who reacts.
+does not know who reacts, and does not need to.
 
 Use an event when something should happen because of a change, but does not have to happen
 in the same transaction:
@@ -263,8 +272,9 @@ in the same transaction:
 
 ### Events are units
 
-An event is a unit owned by the module that saves it. A module usually has one
-discriminated union of all its events, such as `OrderEvent`, in `/units`.
+An event is a unit owned by the module that saves it. A module usually has one type for all
+its events, such as `OrderEvent`, in `/units`. It is a discriminated union, which means it is
+one of several object types told apart by a `kind` field.
 
 ```ts
 // /units/order-event/order-event.ts
@@ -288,11 +298,11 @@ export const createOrderCancelled = (order: CancelledOrder, id: EventId, now: Da
 - **It carries what readers need**, so they do not have to come back and ask. Keep it to the
   facts of what happened, such as ids, amounts, and the time.
 - **It carries the version** of the thing it describes, such as `orderVersion`, so readers
-  can spot an event that arrives after a newer one. See
+  can tell when an event arrives after a newer one. See
   [Message order](./architecture-shell-consumer.md#message-order).
-- **The id and the time come in from outside**, like any other value that is not
-  deterministic. The use case receives them in its request or through a contract, and never
-  creates them itself.
+- **The id and the time come in from outside.** A new id or the current time is different
+  every time, and the core must stay predictable. So the use case receives them in its
+  request or through a contract, and never creates them itself.
 
 ### The use case builds events
 
@@ -304,14 +314,14 @@ only change their own unit and know nothing about events.
 The contract that saves the change also takes its events. This is
 [rule 1](#1-one-contract-per-change-that-must-happen-together): the change and its events
 must happen together, so they are one contract call. The shell saves the events to an outbox
-table in the same database transaction. The core never sees the word "outbox".
+table in the same database transaction. The core never hears the word "outbox".
 
 ```ts
 // --- Unit ---
 
 export type SavePlacedOrder = (request: SavePlacedOrderRequest) => Promise<Result<void, SaveError>>
 
-// SavePlacedOrderRequest = { order: PlacedOrder; stock: Array<Stock>; events: Array<OrderEvent> }
+// SavePlacedOrderRequest = { order: PlacedOrder; stock: Stock[]; events: OrderEvent[] }
 ```
 
 ```ts
@@ -329,15 +339,16 @@ change. If the save works and the publish fails, the event is lost, and nothing 
 
 ### Reacting to an event
 
-The module that reacts never imports the event unit of the module that saved it. Two
-modules' cores never import each other.
+The module that reacts never imports the event unit of the module that saved it. The cores
+of two modules never import each other.
 
-1. The shell turns the event unit into a message DTO when it saves it to the outbox. Core
-   units never go over the wire as they are.
-2. The [outbox publisher](./architecture-shell-consumer.md#outbox-publisher) publishes the
-   message DTO.
-3. A [handler](./architecture-shell-consumer.md#handlers) in the reacting module parses the
-   message DTO into its own use case request, and calls its own use case.
+1. When the shell saves the event to the outbox, it turns the event unit into a message DTO.
+   A DTO (data transfer object) is a type for data that travels between apps. Core units
+   never travel as they are.
+2. The [outbox publisher](./architecture-shell-consumer.md#outbox-publisher) sends the
+   message DTO out.
+3. A [handler](./architecture-shell-consumer.md#handlers) in the reacting module checks the
+   message DTO and turns it into its own use case request. Then it calls its own use case.
 
 When the reacting module is the same module, such as for sending an email, the steps are
 the same.
@@ -349,8 +360,8 @@ the same.
 From lowest to highest:
 
 1. Extensions depend on polyfill packages and the unit they extend
-2. Units depend on polyfill packages, extensions, `common`, and other units at lower or
-   equal strata
+2. Units depend on polyfill packages, extensions, `common`, and other units in the same
+   layer or a lower one
 3. Contracts depend on units
 4. Use cases depend on units, contract types, and other use case types
 
@@ -363,8 +374,8 @@ The shell depends on all of the above. Nothing in the core depends on the shell.
 | Concept | Purpose | Depends On |
 |---|---|---|
 | Extensions | Add operators to a unit the module does not own | Polyfill packages, the extended unit |
-| Units | Domain objects and their operators | Polyfill packages, extensions, `common`, lower units |
-| Contracts | Function types for fetching external data | Units |
-| Use cases | Entry points for shell operations | Units, contract types, other use case types |
+| Units | Business objects and their operators | Polyfill packages, extensions, `common`, lower units |
+| Contracts | Function types for getting data from the outside | Units |
+| Use cases | What the shell calls to do an operation | Units, contract types, other use case types |
 | Transactions | One contract per change that must happen together, a version field for concurrent changes, a transaction contract only when needed | Contracts |
 | Events | Units for something that happened, built by the use case and saved by the same contract as the change | Units, contracts |

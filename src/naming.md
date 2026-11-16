@@ -1,8 +1,7 @@
 # Naming
 
-Consistent naming reduces the cognitive overhead of reading code. When names follow a
-predictable pattern, the reader can focus on what the code does instead of figuring out what
-kind of thing they're looking at.
+Consistent names make code easier to read. When names follow a pattern, the reader can
+focus on what the code does, instead of working out what kind of thing each name is.
 
 ---
 
@@ -63,10 +62,10 @@ const userRequestSchema = z.object({ ... })
 
 ## Programming constants: `MACRO_CASE`
 
-`MACRO_CASE` applies to values that are constant in the *programming* sense, which are fixed scalars
-and lookup objects whose values never change at runtime.
+`MACRO_CASE` is for values that are constant in the *programming* sense: fixed numbers or
+strings, and lookup objects, whose values never change while the program runs.
 
-This does **not** apply to `const` declaration of regular variables.
+It does **not** apply to every variable declared with `const`.
 
 ```ts
 // ✅ DO
@@ -92,10 +91,11 @@ const Merchant = {
 
 ## Type parameters: single letter
 
-Type parameters in generic and inferred types should be written as a single letter. Start from
+Type parameters, such as the `T` in `Option<T>`, are written as a single letter. Start from
 `T`, then `U`, `V`, and so on.
 
-Single letters are conventional and universally readable for type parameters.
+Single letters are the usual way to write type parameters, and every TypeScript developer
+knows them.
 
 ```ts
 // ✅ DO
@@ -123,12 +123,12 @@ type SnakeToCamel<theString extends string> = theString extends `${infer firstSt
 
 ## No single-letter prefix
 
-Prefixes like `T`, `I`, `o`, or `i` on non-type-parameter names are redundant. TypeScript
-already surfaces type information in the editor. A prefix doesn't add signal, it just adds
+Do not add a one-letter prefix such as `T`, `I`, `o`, or `i` to a name, unless it is a type
+parameter. The prefix is not needed, because your editor already shows the type. It only adds
 noise.
 
-This convention is a holdover from dynamically typed languages where the type wasn't
-otherwise visible. TypeScript is statically typed, so it doesn't apply here.
+The habit comes from older languages where the type was not visible in the code. In
+TypeScript, every type is known, so the prefix is no longer useful.
 
 ```ts
 // ✅ DO
@@ -146,11 +146,12 @@ const oActionPayload = { ... }
 
 ## Clear and concise names
 
-Names should communicate intent without being cryptic or redundant. The goal is the minimum
-number of words that fully conveys the meaning.
+A name should say what a thing is for, without being cryptic or repeating itself. Use the
+fewest words that still make the meaning clear.
 
-Acronyms are allowed only for well-known concepts (`http`, `sql`, `url`, `fn`) or established
-domain terms. Unknown acronyms force the reader to stop and look things up. Let's avoid them.
+Use an acronym only when everyone knows it (`http`, `sql`, `url`, `fn`) or when it is an
+established term in your business. An unknown acronym makes the reader stop and look it up,
+so avoid it.
 
 ```ts
 // ✅ DO
@@ -202,15 +203,14 @@ const submitState = true   // vague, not a question
 
 ## Discriminated union variants: `camelCase`
 
-The discriminator field of a discriminated union should always be named `kind`, and its
-values should use `camelCase`.
+A discriminated union is a type that is one of several object types. The field that tells
+them apart should always be named `kind`, and its values use `camelCase`.
 
-Using `kind` avoids confusion with TypeScript's `type` keyword, and is more semantically
-precise.
+`kind` is used instead of `type` so it is not confused with TypeScript's `type` keyword, and
+it says more clearly what the field is.
 
-`camelCase` values keep variant names consistent with the rest of the codebase, 
-and make it natural for tooling to derive constructor, matcher, and guard function names 
-directly from the variant name.
+`camelCase` values match the rest of the codebase. They also make it easy for tools to build
+function names from them, such as a constructor, a matcher, or a check for each variant.
 
 ```ts
 // ✅ DO
@@ -240,9 +240,9 @@ like a command, such as `placeOrder`. See
 
 ## Use cases and contracts: verb and object
 
-Use cases and contracts are named as a verb followed by an object, such as `placeOrder` or
-`findUserById`. The type uses `PascalCase`, the implementation value uses `camelCase`, and
-the constructor adds a `create` prefix.
+Use cases and contracts are named with a verb followed by an object, such as `placeOrder` or
+`findUserById`. The type uses `PascalCase`, the function that does the work uses
+`camelCase`, and the function that builds it starts with `create`.
 
 ```ts
 type FindUserById = (request: FindUserByIdRequest) => Promise<Option<FindUserByIdResponse>>

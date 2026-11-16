@@ -7,12 +7,12 @@ codebase.
 
 ## Overview
 
-A unit is a single exported type and all the operators that work on it. Constructors,
-selectors, and transformers are the operators, and they all revolve around the unit's type.
+A unit is one exported type plus all the functions that work on it. These functions are
+called operators. There are three kinds: constructors, selectors, and transformers.
 
-Together, the type and its operators form an abstraction barrier. Code outside the unit
-works with the type only through its operators, never by reaching into its internals. This
-lets the unit change how it is represented without breaking the code that uses it.
+The operators form a wall around the type, called an abstraction barrier. Code outside the
+unit only uses the operators. It never reaches into the type's fields directly. So the unit
+can change what is inside the type without breaking the code that uses it.
 
 Units are not specific to the core. They exist wherever there is a concept worth naming.
 Core units model the domain, such as `User`, `Email`, or `Order`. Shell units model things
@@ -30,8 +30,8 @@ hooks, contexts, providers, and stores. They are not units in the sense of this 
 They follow the framework's own best practices, not the unit rules here. For React, see
 [react.md](./react.md).
 
-Keep framework units thin. Logic they need belongs in a unit, where it can be tested as a
-pure operator.
+Keep framework units thin. Any logic they need belongs in a unit, where it can be tested on
+its own.
 
 ---
 
@@ -52,42 +52,45 @@ kebab-case. Never put multiple exported units in one file.
 
 ## Exports
 
-A unit file exports only the unit's type and its operators. When the type is inferred from
-a schema, the schema may be exported too, since it is the type's runtime form. Everything
-else, such as
-helpers, intermediate types, and constants that are not operators, stays private to the
-file.
+A unit file exports only the unit's type and its operators. When the type comes from a
+schema, the schema may be exported too, since it is the same type in a form that exists
+while the code runs. Everything else, such as helpers, in-between types, and constants that
+are not operators, stays inside the file.
 
-If something else needs to be exported, it belongs to another unit and should live in its
-own file.
+If something else needs to be exported, it belongs to another unit, in its own file.
 
 ---
 
-## Non-anemic
+## Functions live with their type
 
-Functions that operate on a type live next to it, in the same file. There are no `utils/`,
-`helpers/`, or floating functions. Every function belongs to a unit, or is a framework unit.
+Functions that work on a type live next to it, in the same file. A type with no functions
+of its own, whose logic is spread around elsewhere, is called anemic. Units are never
+anemic.
+
+There are no `utils/` or `helpers/` folders, and no loose functions. Every function belongs
+to a unit, or is a framework unit.
 
 ---
 
 ## Type
 
-The type is what every operator of the unit revolves around. It is always exported, written
-in `PascalCase`, and named after its file. It lives in the `Unit` block.
+Every operator of the unit works on its type. The type is always exported, written in
+`PascalCase`, and named after its file. It lives in the `Unit` block.
 
 Choose the form of the type in this order:
 
 1. Custom type, the default for most units
-2. Discriminated union, when the concept has multiple variants
-3. Branded type, when a primitive must not be interchangeable with other values of the same
-   primitive
-4. Class, only when member hiding, polymorphism, or a method chaining API is needed
-5. Schema, when validation at the boundary is needed and the type is inferred from it
+2. Discriminated union, when the concept comes in several kinds
+3. Branded type, when a plain value such as a `string` must not be mixed up with other
+   strings
+4. Class, only when you need to hide fields, need several classes that share the same
+   methods, or need methods that chain
+5. Schema, when data from outside must be checked, and the type comes from the schema
 
 ### Custom type
 
-A `type` alias, usually of an object. Fields use other units where they exist instead of
-raw primitives.
+A `type`, usually an object. Its fields use other units where they exist, instead of plain
+`string` or `number`.
 
 ```ts
 // --- Unit ---
@@ -102,7 +105,8 @@ export type User = {
 
 ### Discriminated union
 
-A union of object types told apart by a `kind` field, with `camelCase` values. See
+A type that is one of several object types, told apart by a `kind` field with `camelCase`
+values. See
 [naming.md](./naming.md#discriminated-union-variants-camelcase).
 
 ```ts
@@ -115,9 +119,12 @@ export type UserStatus =
 
 ### Branded type
 
-A primitive intersected with a brand, so that TypeScript does not accept a plain `string`
-or another branded string in its place. A branded value can only be produced by the unit's
-constructor, which validates it. The `as` cast happens only inside that constructor.
+A plain value, such as a `string`, with a label, called a brand, added to its type. The
+value is still a string while the code runs, but TypeScript treats it as its own type. A
+plain `string`, or a string with a different brand, is not accepted in its place.
+
+Only the unit's constructor can make a branded value, and it checks the value first. The
+`as` cast happens only inside that constructor.
 
 ```ts
 // --- Unit ---
@@ -138,12 +145,12 @@ A class whose methods are its operators. See [Class units](#class-units).
 
 ### Schema
 
-A validation schema, such as a Zod schema, still counts as a unit. The schema is the
-runtime form of the type, and the type is inferred from it. Both live in the `Unit` block,
-and the schema may be exported alongside the type.
+A validation schema, such as a Zod schema, still counts as a unit. The schema checks data
+while the code runs, and the type is worked out from the schema. Both live in the `Unit`
+block, and the schema may be exported next to the type.
 
-Prefer a constructor that parses with the schema and returns a `Result`, so that callers do
-not depend on the schema library.
+Prefer a constructor that parses with the schema and returns a `Result`. Code using the unit
+then does not need to know which schema library is used.
 
 ```ts
 // --- Unit ---
@@ -182,19 +189,21 @@ Every exported function of a unit is one of three operators.
 A tuple also counts as a generic wrapper. A reducer returning `[State, Command[]]` is a
 transformer, since that return type is `Tuple2<State, Array<Command>>`.
 
-This follows CQS: an operator either queries or commands, never both.
+An operator either asks a question about the unit or produces a changed unit, never both.
+This idea is called command-query separation, or CQS.
 
 ### The unit is always the first parameter
 
-Selectors and transformers take the unit as their first parameter. Putting the unit first
-gives every operator the same shape and mirrors the order of a method call, where the
-subject comes before the arguments.
+Selectors and transformers take the unit as their first parameter. Every operator then has
+the same shape, and it reads in the same order as a method call: first the thing, then the
+arguments, like `user.updateEmail(email)`.
 
 ### The unit parameter is never wrapped
 
-Return values of constructors and transformers may be wrapped in a generic type. The unit
-parameter of selectors and transformers may not. To work on a wrapped unit, unwrap it with
-the wrapper's own operators, such as `Option.map`, instead of accepting the wrapper.
+Constructors and transformers may return the unit wrapped in a generic type, such as
+`Result<User, UserError>`. But the unit parameter of a selector or transformer is never
+wrapped. To work on a wrapped unit, open the wrapper with its own operators, such as
+`Option.map`, instead of making the operator accept the wrapper.
 
 ```ts
 // ✅ DO
@@ -208,10 +217,10 @@ export const updateEmail = (email: Email, user: User): Result<User, UserError> =
 
 ### Class units
 
-When a unit is a class, its methods are its operators. `this` is the implicit first
-parameter of every method, so the unit-first rule holds by itself. Constructors are static
-factory methods, and transformers return a new instance instead of mutating `this`. Methods
-are grouped in the same blocks as a function unit.
+When a unit is a class, its methods are its operators. Every method already works on
+`this`, which acts as a hidden first parameter, so the unit-first rule holds by itself.
+Constructors are `static` methods that create the class. Transformers return a new object
+instead of changing `this`. Methods are grouped in the same blocks as in any other unit.
 
 ```ts
 // --- Unit ---
@@ -235,9 +244,9 @@ export class Money {
 
 ### `Record` as a selector
 
-A `Record<U, V>` keyed by the unit is also a valid selector. It maps each value of the unit
-to a derived value, without a function. This works when the unit can be used as a key, such
-as a string literal union.
+A `Record<U, V>` keyed by the unit is also a valid selector. It looks up a value for each
+possible value of the unit, without a function. This works when the unit can be used as an
+object key, such as a union of strings like `'admin' | 'member'`.
 
 ```ts
 // --- Unit ---
@@ -289,21 +298,22 @@ export const updateEmail = (user: User, email: Email): Result<User, UserError> =
 
 ## Private block
 
-Private items are non-exported helpers that support the unit's operators. Having too many
-private items is a signal that a new unit should be extracted.
+Private items are helpers the operators use, which are not exported. When a unit has many
+of them, part of it probably wants to be a unit of its own.
 
-Other indicators for extracting a new unit:
-- An operator's implementation becomes too long
-- A field inside the unit is frequently operated on independently
+Other signs that a new unit should be pulled out:
+
+- An operator's code gets too long
+- One field of the unit is often worked on by itself
 
 ---
 
 ## Make invalid state impossible
 
-Types should encode constraints so that invalid states cannot be represented. If the type
-system cannot express the constraint, a constructor function enforces it at runtime.
+Shape types so that wrong values cannot be written at all. When a type cannot express a
+rule, the constructor checks it while the code runs.
 
-Use discriminated unions instead of boolean flags:
+Use discriminated unions instead of several `true`/`false` fields:
 
 ```ts
 // ✅ DO
@@ -319,7 +329,7 @@ type UserStatus = {
 }
 ```
 
-Use [branded types](#branded-type) for primitives that should not be interchangeable:
+Use [branded types](#branded-type) for plain values that must not be mixed up:
 
 ```ts
 // ✅ DO
@@ -349,12 +359,12 @@ export const createEmail = (value: string): Email => {
 
 ## Avoid exceptions
 
-Do not use exceptions for control flow or expected error cases. Use `Option` and `Result`
-instead.
+Do not throw for errors you expect, or to jump around in the code. Return `Option` or
+`Result` instead.
 
-`Option<T>` is for values that may be absent. `Result<T, E>` is for operations that can
-fail with a meaningful error. `Promise<Option<T>>` or `Promise<Result<T, E>>` covers the
-async variants.
+`Option<T>` is for a value that may be missing. `Result<T, E>` is for an operation that can
+fail, and says why it failed. For async code, use `Promise<Option<T>>` or
+`Promise<Result<T, E>>`.
 
 Choosing between them is not strict. When in doubt, use `Result`. It always gives clearer
 data, since it says what went wrong instead of only that something is missing.
@@ -367,38 +377,43 @@ Throwing is reserved for truly unexpected, unrecoverable situations.
 
 ### In the core
 
-Core units must be pure and immutable. This rule has no exceptions.
+Core units must be pure and immutable, with no exceptions. Immutable means a value never
+changes after it is created. Pure means an operator gives the same result for the same
+input, and does nothing else.
 
-- No field is ever mutated after construction. Transformers always return a new instance.
-- Operators are pure functions. No IO, no mutation, no randomness, no global state.
-- `Promise` is allowed since it represents an async value, not a side effect itself.
+- No field is ever changed after the unit is created. Transformers always return a new one.
+- Operators are pure functions. No reading or writing to the outside world, no changing
+  values, no randomness, and no global state.
+- `Promise` is allowed. It is only a value that arrives later, and does nothing by itself.
 
 ### In the shell
 
-Shell units follow the same rules by default. They may deviate when needed, for example a
-unit that wraps a stateful third-party SDK, or an operator that has to call a browser API.
+Shell units follow the same rules by default. They may break them when needed, for example
+a unit that wraps a third-party SDK that keeps its own state, or an operator that has to
+call a browser API.
 
-When a shell unit deviates, keep the deviation contained:
+When a shell unit breaks the rules, keep it contained:
 
-- Only the operators that need to be impure or mutating are. The rest stay pure.
-- Domain logic does not move into the shell unit to sit next to the impure code. It stays
+- Only the operators that need to be impure or change values do. The rest stay pure.
+- Business logic does not move into the shell unit to sit next to the impure code. It stays
   in the core.
 
 ---
 
 ## Stratified design
 
-Units form a stratified design. Lower strata are closer to the language, such as primitive
-value objects like `Email`, `UserId`, and `Money`. Higher strata compose from lower ones,
-for example `User` uses `Email` and `UserId`, and `Order` uses `User` and `Money`.
+Units are stacked in layers, called strata (one layer is a stratum). This is called
+stratified design. The lowest layers are small, simple units close to the language, such as
+`Email`, `UserId`, and `Money`. Higher layers are built from lower ones. For example, `User`
+uses `Email` and `UserId`, and `Order` uses `User` and `Money`.
 
-A unit at a lower stratum never depends on a unit at a higher stratum.
+A unit in a lower layer never depends on a unit in a higher layer.
 
 ### Use cases are at the top
 
-A use case sits at the top of the strata. It is a very specific unit: its type is a function
-type for one operation, and its constructor composes units and contracts from every stratum
-below it. Nothing in the core depends on a use case except another use case.
+A use case sits in the top layer. It is a very specific unit: its type is a function for one
+operation, and its constructor puts together units and contracts from every layer below it.
+Nothing in the core depends on a use case except another use case.
 
 ```
 use cases               specific    fluid       tests are less valuable
@@ -414,34 +429,34 @@ extensions, language    generic     brittle     tests are more valuable
 
 ### Bottom versus top
 
-Code at the bottom is generic. It is used by many units above it, so it is brittle: a change
-there ripples through everything that depends on it. Keep it stable, and change it with
-care.
+Code at the bottom is generic. Many units above use it, so it is brittle: a change there
+spreads to everything that depends on it. Keep it stable, and change it with care.
 
 Code at the top is specific. Few things depend on it, so it is fluid: it can change often,
 as the product changes, without affecting much else.
 
-For the same reason, unit tests are more valuable at the bottom than at the top. A bug at the
+For the same reason, unit tests are worth more at the bottom than at the top. A bug at the
 bottom spreads to every unit that uses it, and a test there protects all of them. A test at
-the top protects one operation and is more likely to change along with it. This shapes
-where testing effort goes, not the coverage target. See [testing.md](./testing.md#coverage).
+the top protects one operation, and is more likely to change along with it. This decides
+where to spend testing effort, not the coverage target. See
+[testing.md](./testing.md#coverage).
 
 ### Reaching too deep
 
-When a unit or use case reaches deep into the bottom strata and uses many operators from a
-much lower stratum, that may indicate a missing unit in between. The missing unit would
-collect those operations under a name, so the higher stratum can use it instead.
+When a unit or use case uses many operators from a much lower layer, a unit may be missing
+in between. That missing unit would group those operators under one name, so the higher
+layer can use it instead.
 
-This is a signal, not a strict rule. Reaching down to a lower stratum is allowed.
+This is a hint, not a strict rule. Using a lower layer directly is allowed.
 
 ---
 
 ## Extensions
 
-An extension adds operators to an existing unit without modifying it. The extended unit is
-one the current scope does not own:
+An extension adds operators to an existing unit without changing the unit's own file. It is
+for a unit that belongs to someone else, outside the current scope:
 
-- A language or stdlib type, such as `Array<T>` or `Date`, treated as a unit
+- A type built into the language, such as `Array<T>` or `Date`, treated as a unit
 - A polyfill or library type, such as `Option<T>` or `Result<T, E>`
 - A unit from `common`
 - In the shell, a unit from the core
@@ -465,8 +480,7 @@ parameter.
     user.ext.ts     # extends the core User unit (shell only)
 ```
 
-Too many extensions on the same unit is a signal that a new unit should be introduced
-instead.
+When one unit has many extensions, it is probably time for a new unit of your own instead.
 
 ---
 
@@ -487,9 +501,9 @@ how tests are written.
 | Class units | Methods are operators, `this` is the implicit first parameter |
 | One unit per file | Filename matches the type name in kebab-case |
 | Exports | Only the unit's type and its operators |
-| Non-anemic | Operators live next to their type, no `utils/` or `helpers/` |
+| Functions live with their type | Operators live next to their type, no `utils/` or `helpers/` |
 | Operators | Constructors, selectors, and transformers |
-| CQS | Selectors return derived values, transformers return the unit |
+| Ask or change, never both | Selectors return other values, transformers return the unit |
 | Unit parameter | Always first, never wrapped |
 | Return value | Constructors and transformers may wrap the unit in a generic type |
 | Block structure | Unit, Private, Constructors, Selectors, Transformers |
@@ -497,8 +511,8 @@ how tests are written.
 | Invalid state impossible | Discriminated unions, branded types, validating constructors |
 | Avoid exceptions | `Option` and `Result` for expected failures |
 | Purity and immutability | Required in the core, default in the shell with contained deviations |
-| Stratified design | Lower strata never depend on higher strata, use cases at the top |
+| Stratified design | Lower layers never depend on higher layers, use cases at the top |
 | Bottom versus top | Generic and brittle at the bottom, specific and fluid at the top |
-| Reaching too deep | Many operators used from a much lower stratum may signal a missing unit |
+| Reaching too deep | Many operators used from a much lower layer may mean a unit is missing |
 | Extensions | Extend a unit the current scope does not own, in `{unit-name}.ext.ts` |
 | Testing | Through exported operators, see [testing.md](./testing.md) |

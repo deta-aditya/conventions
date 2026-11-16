@@ -1,14 +1,14 @@
 # TypeScript
 
-This foundation serves as a guideline for writing type-safe, consistent TypeScript code.
+Rules for writing TypeScript that is type-safe and consistent across the codebase.
 
 ---
 
 ## Primitive types, not wrapper types
 
-Use primitive types (`string`, `number`, `boolean`) instead of their wrapper object
-counterparts (`String`, `Number`, `Boolean`). Wrapper types are objects and behave
-unexpectedly in comparisons and type checks.
+Use the primitive types `string`, `number`, and `boolean`. Do not use their wrapper types
+`String`, `Number`, and `Boolean`. The wrapper types are objects, so they behave in
+surprising ways when you compare or check them.
 
 ```ts
 // ✅ DO
@@ -28,10 +28,10 @@ const isActive: Boolean = true
 
 ## `T[]` over `Array<T>`
 
-Use the `T[]` shorthand for array types. It is more concise and reads naturally.
+Write array types as `T[]`. It is shorter and easier to read.
 
-The exception is when the array type appears inside a generic. In that case, use `Array<T>`
-to avoid the `[]` getting visually lost at the end.
+The exception is an array type inside another generic type, such as `Option<...>`. There,
+use `Array<T>`, because a `[]` at the end is easy to miss.
 
 ```ts
 // ✅ DO
@@ -53,12 +53,14 @@ type MaybeNames = Option<string[]>
 
 ## `type` over `interface`
 
-There are two ways to define a custom type in TypeScript: `type` and `interface`. They are
-almost identical, with one key difference: `interface` allows declaration merging.
+TypeScript has two ways to define a type: `type` and `interface`. They are almost the same.
+The one real difference is that an `interface` can be declared again somewhere else, and
+TypeScript merges the two declarations into one. This is called declaration merging.
 
-Declaration merging has niche uses. One common case is augmenting a global interface from
-a library or environment. Most of the time it is not needed. `type` is a closed type that
-cannot be merged, which makes it safer, more consistent, and more predictable.
+Declaration merging is rarely needed. The usual case is adding fields to a global type that
+a library or the environment defines. Most of the time it only causes surprises, because a
+type can change from a file you are not looking at. A `type` cannot be merged, so what you
+see is all there is.
 
 ```ts
 // ✅ DO
@@ -78,12 +80,12 @@ interface SearchHotelListResponse {
 
 ## Constant object over `enum`
 
-Prefer constant objects with `as const` over native TypeScript `enum`. Both achieve a similar
-result, but `enum` has a critical flaw: when its members are numbers, `Object.values` returns
-both the keys and the values, producing unexpected results.
+Use a constant object with `as const` instead of an `enum`. Both give you a fixed set of
+named values. But an `enum` with number values has a trap: `Object.values` returns both its
+names and its values, not just the values.
 
-Constant objects make the separation between runtime value and compile-time type explicit,
-which is consistent with how the rest of the codebase is written.
+A constant object also keeps the value you use at runtime and the type you use in type
+checks clearly apart, the same way the rest of the codebase does.
 
 ```ts
 // ✅ DO
@@ -108,7 +110,7 @@ enum StatusFlag {
 }
 ```
 
-The number enum pitfall:
+The trap with number values:
 
 ```ts
 enum StatusCode {
@@ -130,11 +132,11 @@ Object.values(STATUS_CODE) // [200, 400], correct
 
 ## Arrow function over traditional function
 
-Arrow functions should be preferred over the `function` keyword. The `function` keyword
-creates a `this` binding, which is archaic and a common source of confusion in modern
-TypeScript code.
+Write functions as arrow functions, not with the `function` keyword. A `function` has its
+own `this`, which depends on how the function is called. That is a common source of bugs,
+and most code never needs it.
 
-Traditional functions are only allowed when `this` context is explicitly needed.
+Use the `function` keyword only when the code really needs its own `this`.
 
 ```ts
 // ✅ DO
@@ -143,9 +145,9 @@ const reduce = (state: State, action: Action) => {
   // ...
 }
 
-// ✅ DO  
+// ✅ DO
 
-// `this` context is explicitly needed here
+// `this` is needed here
 descriptor.value = async function (...args: unknown[]) {
   // ...
 }
@@ -159,10 +161,10 @@ function reduce(state: State, action: Action) {
 
 ---
 
-## Arguments should not exceed 3
+## No more than 3 arguments
 
-If a function requires more than 3 arguments, use an object literal instead. This makes
-call sites more readable and arguments order-independent.
+When a function needs more than 3 arguments, pass one object instead. Each value then has a
+name at the call site, and the order no longer matters.
 
 ```ts
 // ✅ DO
@@ -194,12 +196,12 @@ const query = (
 
 ## Classes should be immutable
 
-Resort to functions first. Classes are appropriate when method chaining produces a
-significantly more readable API than nested function calls, for example, monadic containers
-like `Result` or `Option`.
+Reach for functions first. Use a class only when chaining its methods reads much better than
+nesting function calls. Good examples are `Result` and `Option`, where
+`result.map(...).unwrapOr(...)` reads better than `unwrapOr(map(result, ...), ...)`.
 
-When using classes, always make them immutable. Class properties should be `readonly`, and
-command methods should return a new instance instead of mutating the existing one.
+A class must never change after it is created. Mark its properties `readonly`. A method that
+would change the object returns a new object instead.
 
 ```ts
 // ✅ DO
@@ -207,7 +209,7 @@ command methods should return a new instance instead of mutating the existing on
 class App implements Interactor {
   constructor(readonly config: Config) {}
 
-  // Returns a new instance instead of mutating
+  // Returns a new instance instead of changing this one
   combineConfig(newConfig: Config) {
     return new App(this.config.combine(newConfig))
   }
@@ -223,7 +225,7 @@ class App {
   constructor(private config: Config) {}
 
   combineConfig(newConfig: Config) {
-    this.config = this.config.combine(newConfig) // mutation
+    this.config = this.config.combine(newConfig) // changes this object
   }
 }
 ```
@@ -232,11 +234,15 @@ class App {
 
 ## Prefer composition over inheritance
 
-Avoid extending concrete classes. Inheritance creates tight coupling between parent and child,
-makes behavior harder to trace, and breaks encapsulation over time.
+Do not extend a class that has real code in it. When a child class extends a parent, the two
+become tightly tied together. A change in the parent can break the child, and to understand
+the child you have to read the parent too.
 
-Extending an **abstract class** is allowed. It is implementing a contract, not inheriting
-behavior, and does not carry the same risks.
+Instead, build the class out of other objects it receives, which is called composition.
+
+Extending an **abstract class** is fine. An abstract class has no code of its own to
+inherit. It only lists the methods a class must have, so extending it is a promise to
+provide them.
 
 ```ts
 // ✅ DO
@@ -251,9 +257,9 @@ class App extends Interactor {
   }
 }
 
-// ✅ DO 
+// ✅ DO
 
-// compose behavior instead of inheriting it
+// build behavior out of other objects instead of inheriting it
 class App {
   constructor(
     readonly config: Config,
@@ -261,9 +267,9 @@ class App {
   ) {}
 }
 
-// ❌ DON'T 
+// ❌ DON'T
 
-// extending a concrete class
+// extending a class that has real code in it
 class SpecialApp extends App {
   // ...
 }
@@ -273,19 +279,20 @@ class SpecialApp extends App {
 
 ## Prefer parsing over casting
 
-Use `as T` only when you know more than TypeScript does, meaning the value has already
-been validated. Blind casting bypasses the type system and pushes errors to runtime.
+A cast such as `as T` tells TypeScript to trust you, without checking anything. If you are
+wrong, the error only shows up when the code runs. So use `as T` only when the value has
+already been checked, and you know more than TypeScript does.
 
-For truly unknown values, use `unknown` instead of `any`. `unknown` forces you to validate
-before using the value, which aligns with the parsing approach. `any` silently disables type
-checking and should be avoided.
+For a value whose type you truly do not know, use `unknown`, not `any`. `unknown` makes you
+check the value before you use it, which is what parsing is. `any` turns type checking off
+for that value, so avoid it.
 
 ```ts
 // ✅ DO
 
 const parseLocation = (value: string) => {
   if (LOCATIONS.map(String).includes(value)) {
-    // Safe to cast here, already validated above
+    // Safe to cast here, already checked above
     return Option.some(value as Location)
   }
   return Option.none()
@@ -303,15 +310,16 @@ const handleError = (error: unknown) => {
 
 // ❌ DON'T
 
-const location = request.data.location as Location // no validation
+const location = request.data.location as Location // not checked
 
 // 🚫 NEVER
 
 const location = request as unknown as Location // double cast
-const handleError = (error: any) => { ... } // any disables type checking
+const handleError = (error: any) => { ... } // any turns type checking off
 ```
 
-Parsing can also be done with Zod, where the type is inferred directly from the schema:
+You can also parse with a Zod schema. The type then comes straight from the schema, so the
+two never disagree:
 
 ```ts
 // ✅ DO
@@ -328,30 +336,30 @@ GetAllPaymentMethodsRequestSchema.safeParse(unknownData)
 
 ---
 
-## Maximize type inference
+## Let TypeScript work out the types
 
-Only annotate types explicitly when inference produces the wrong result. TypeScript is often
-smart enough to infer types from values, and unnecessary annotations add noise and
-redundancy.
+TypeScript can often work out a type from the value on its own. This is called type
+inference. Write a type yourself only when TypeScript gets it wrong. Extra type annotations
+add noise and repeat what is already known.
 
-The rule of thumb: check the inferred type first. If it's what you want, leave it. If not,
-annotate.
+Check the type TypeScript worked out first. If it is right, leave it. If not, write the type
+yourself.
 
 ```ts
 // ✅ DO
 
-// inference is correct, no annotation needed
+// TypeScript gets this right, no annotation needed
 const validPaymentMethods = paymentMethods.filter(method => method.isActive)
 
-// ✅ DO 
+// ✅ DO
 
-// inference fails here, explicit annotation is needed
-// without the annotation, TypeScript infers [] as never[]
+// TypeScript gets this wrong, so the type is written out
+// without it, TypeScript treats [] as never[]
 const [checkedIds, setCheckedIds] = useState<Array<number>>([])
 
-// ❌ DON'T 
+// ❌ DON'T
 
-// redundant annotation
+// the annotation repeats what TypeScript already knows
 const validPaymentMethods: Array<PaymentMethod> = paymentMethods.filter(
   (method: PaymentMethod) => method.isActive
 )
@@ -361,11 +369,10 @@ const validPaymentMethods: Array<PaymentMethod> = paymentMethods.filter(
 
 ## Edge cases
 
-These rules may be broken at the **edge of the codebase** where it is absolutely necessary,
-
-for example, a third-party library that requires inheritance from a concrete base class, or an
-external API that forces the use of `any`. Only do this at the boundary. Once the code moves
-inward, the rules apply normally.
+These rules may be broken at the **edge of the codebase**, where a third party leaves no
+other choice. For example, a library that requires extending one of its classes, or an
+external API that forces the use of `any`. Break the rule only right at that edge. Once the
+data moves further in, the rules apply as usual.
 
 ---
 
@@ -378,9 +385,9 @@ inward, the rules apply normally.
 | Type vs interface | Use `type` | Use `interface` |
 | Constant object vs enum | Use constant object with `as const` | Use `enum` |
 | Arrow vs traditional function | Use arrow function | Use `function` unless `this` is needed |
-| Number of arguments | 3 or fewer, use object literal beyond that | More than 3 positional arguments |
-| Classes | Immutable, `readonly` properties, return new instances | Mutable, properties reassigned |
-| Inheritance | Extend abstract classes only | Extend concrete classes |
-| Casting | Parse and validate first, cast only after | Blind `as T`, double cast |
+| Number of arguments | 3 or fewer, one object beyond that | More than 3 arguments in a row |
+| Classes | Immutable, `readonly` properties, return new instances | Properties changed after creation |
+| Inheritance | Extend abstract classes only | Extend classes that have real code |
+| Casting | Parse and check first, cast only after | Unchecked `as T`, double cast |
 | `any` vs `unknown` | Use `unknown` for unknown values | Use `any` |
-| Type inference | Let TypeScript infer when correct | Annotate everything explicitly |
+| Type inference | Let TypeScript work out the type when it gets it right | Write every type out |

@@ -1,12 +1,12 @@
 # Architecture: Cron Shell
 
-This document covers the structure and rules for the Cron Shell layer: an app that runs jobs
-on a schedule. Examples are a job that expires unpaid orders every five minutes, or one that
-sends a daily report. The shell orchestrates the core via use cases, implements contracts,
-and runs jobs. It contains no business logic.
+This document covers the structure and rules for the Cron Shell: an app that runs jobs on a
+schedule. Examples are a job that expires unpaid orders every five minutes, or one that sends
+a daily report. The shell calls the core through use cases, implements contracts, and runs
+jobs. It holds no business logic.
 
-These conventions are not bound to any scheduler library or platform. Examples use a
-scheduler-agnostic `Job`, `JobRun`, and `JobOutcome`. Map them to the scheduler in use.
+These conventions are not tied to any scheduler library or platform. Examples use a `Job`,
+`JobRun`, and `JobOutcome` that work with any of them. Map them to the scheduler you use.
 
 The cron shell works a lot like the [server shell](./architecture-shell-server.md) and the
 [consumer shell](./architecture-shell-consumer.md). A job run is handled like a request or a
@@ -20,7 +20,7 @@ different about scheduled jobs.
 The cron shell is responsible for three things:
 
 1. Implementing contracts defined by the core
-2. Wiring contracts and use cases at initialization
+2. Connecting contracts and use cases once, at startup
 3. Running jobs: building the use case request from the run, calling a use case, and
    reporting the outcome
 
@@ -34,7 +34,7 @@ What makes scheduled jobs different from requests and messages:
 - **A run can be missed.** If the app is down or busy when a run is due, that run may never
   happen.
 - **A run can happen twice, or overlap.** A slow run can still be going when the next one
-  starts, and when the app runs on more than one machine, each machine may start the same
+  starts. And when the app runs on more than one machine, each machine may start the same
   run.
 - **Nobody is waiting for an answer.** The outcome is reported for people to watch, not sent
   anywhere.
@@ -157,7 +157,7 @@ use cases in `module-name-use-cases.ts`. This is the same as in the
 
 Configuration, infrastructure, contracts, use cases, and the scheduler are built once, at
 initialization in `main.ts`. Nothing is constructed per run except what the run itself
-carries. Initialization is also where modules are wired together.
+carries. Initialization is also where modules are connected to each other.
 
 ```ts
 // main.ts
@@ -197,9 +197,10 @@ by anyone, so it must leave things in a state the next run can pick up from. See
 
 ## Schedules
 
-A schedule connects one job to when it runs. It is a shell unit in `/common/units`, so every
-module builds its schedules the same way, and the scheduler only ever sees a list of
-`Schedule`.
+A schedule connects one job to the times it runs. It is a shell unit in `/common/units`, so
+every module builds its schedules the same way, and the scheduler only ever sees a list of
+`Schedule`. The times are written as a cron expression, a short piece of text such as
+`*/5 * * * *` ("every five minutes").
 
 ```ts
 // /common/units/schedule/schedule.ts
@@ -236,8 +237,8 @@ runs, and when, in one place.
 
 - **Every schedule has a unique name.** The name is used for locks, logs, and choosing a job
   when a platform starts the app.
-- **Cron expressions are in UTC.** Never rely on the server's time zone. When a job must run
-  at a local time, such as 9 AM in Jakarta, say the time zone in the schedule explicitly.
+- **Cron expressions are in UTC.** Never depend on the server's time zone. When a job must
+  run at a local time, such as 9 AM in Jakarta, write the time zone into the schedule.
 
 A job is named after the use case it calls, such as `expire-orders-job.ts`.
 
@@ -245,12 +246,12 @@ A job is named after the use case it calls, such as `expire-orders-job.ts`.
 
 ## Jobs
 
-A job turns one run into one use case call. It is almost devoid of logic, like a server
-handler. A job always:
+A job turns one run into one use case call. It has almost no logic, like a server handler.
+A job always:
 
 1. Builds the use case request from the run
 2. Calls exactly one use case
-3. Maps the result to a job outcome
+3. Turns the result into a job outcome
 
 ```ts
 // /jobs/expire-orders/expire-orders-job.ts
@@ -271,21 +272,21 @@ than one use case.
 
 ### Time comes from the run
 
-The core never reads the clock. A job passes the time into the use case request, taken from
-`run.dueAt`, the time the run was due. It never calls `Date.now()` itself. This keeps the
-use case deterministic, and lets tests pass a fixed time. See
-[testing.md](./testing.md#deterministic).
+The core never reads the clock. A job puts the time into the use case request, taken from
+`run.dueAt`, the time the run was due. It never calls `Date.now()` itself. This keeps the use
+case predictable, and lets tests pass a fixed time. See
+[testing.md](./testing.md#predictable-tests).
 
 ### Large jobs
 
-A job that has a lot of work, such as sending an email to every user, does not do it all in
-one run. Either:
+A job with a lot of work, such as sending an email to every user, does not do it all in one
+run. Either:
 
-- **Work in batches.** The use case takes a limit, such as 500 orders, and the next run
-  picks up the rest. Pick a limit that finishes well before the next run is due.
-- **Hand the work to a consumer.** The use case saves one event per item to the outbox, and
-  a [consumer](./architecture-shell-consumer.md) handles each one. This gives each item its
-  own retries.
+- **Work in batches.** The use case takes a limit, such as 500 orders, and the next run picks
+  up the rest. Pick a limit that finishes well before the next run is due.
+- **Hand the work to a consumer.** The use case saves one event per item to the outbox, and a
+  [consumer](./architecture-shell-consumer.md) handles each one. This gives each item its own
+  retries.
 
 ---
 
@@ -306,9 +307,9 @@ export type JobOutcome =
 
 ### Error mapping
 
-Expected errors are values, and each one is mapped to an outcome in a shell extension of the
-core error unit, as a selector named `toJobOutcome`. This is the cron equivalent of the
-server shell's `toHttpResponse`.
+Expected errors are values. Each one is turned into an outcome by a selector named
+`toJobOutcome`, kept in a shell extension of the core error unit. This is the cron version of
+the server shell's `toHttpResponse`.
 
 ```ts
 // /extensions/expire-orders-error/expire-orders-error.ext.ts
@@ -336,9 +337,9 @@ happening exactly once.
   past its deadline" works no matter how many runs were missed. "Expire orders created in
   the last five minutes" loses orders whenever a run is missed.
 - **Running twice must be safe.** A run that repeats work already done changes nothing. This
-  comes for free when the job processes what is due, since work already done is no longer
-  due. See [Duplicate messages](./architecture-shell-consumer.md#duplicate-messages) for the
-  same idea in the consumer shell.
+  comes for free when the job handles what is due, since work already done is no longer due.
+  See [Duplicate messages](./architecture-shell-consumer.md#duplicate-messages) for the same
+  idea in the consumer shell.
 - **Changes use a `version` field** when a user or another job may change the same thing at
   the same time. See
   [Transactions and consistency](./architecture-core.md#2-concurrent-changes-a-version-field).
@@ -348,13 +349,13 @@ happening exactly once.
 ## Overlapping runs
 
 Only one run of the same schedule may happen at a time, even when the app runs on more than
-one machine. The scheduler takes a lock named after the schedule before it starts a run, and
-skips the run when the lock is already taken. A skipped run is reported, so a job that
-always runs longer than its schedule is noticed.
+one machine. Before it starts a run, the scheduler takes a lock named after the schedule. If
+the lock is already taken, it skips the run. A skipped run is reported, so you notice a job
+that always takes longer than its schedule.
 
-The lock is part of the scheduler, not the job or the use case. It only decides whether a
-run starts. It is not a transaction, and it does not replace the version check: a lock can
-expire while a slow run is still going.
+The lock belongs to the scheduler, not to the job or the use case. It only decides whether a
+run starts. It is not a transaction, and it does not replace the version check, because a
+lock can run out while a slow run is still going.
 
 When a platform runs the schedule, use its own setting where it has one, such as
 `concurrencyPolicy: Forbid` on a Kubernetes CronJob.
@@ -363,7 +364,7 @@ When a platform runs the schedule, use its own setting where it has one, such as
 
 ## Monitoring
 
-Nobody watches a job run, so a job that silently stops is easy to miss. The scheduler
+Nobody watches a job run, so it is easy to miss a job that quietly stops. The scheduler
 reports the start, the end, how long it took, and the outcome of every run. Set up an alert
 for a schedule that has not succeeded for longer than expected, not only for a run that
 failed. A job that never starts never fails.
@@ -398,22 +399,22 @@ coverage, with mocking used sparingly.
 
 | Rule | Description |
 |---|---|
-| Opinionated frameworks are followed thinly | Framework files only connect to our code, the core never changes |
-| Platform schedulers run one job and exit | The entry point picks the job by name, the other rules still apply |
-| Unit operators can be called directly | Core operators are pure and immutable, so the shell may call them |
-| Outside world goes through use cases | Reading or writing data always goes through a use case |
+| Opinionated frameworks | Followed thinly, framework files only connect to our code, the core never changes |
+| Platform schedulers | Run one job and exit: the entry point picks the job by name, the other rules still apply |
+| Calling operators | Core operators are pure and immutable, so the shell may call them directly |
+| Use cases | Reading or writing data always goes through a use case |
 | Parse at the edge | All data, including errors, is parsed into units where it enters |
-| Configuration is parsed at startup | Into a `Config` unit, including schedules that differ per environment |
-| Contracts and use cases are built at initialization | Once per module in `main.ts`, never per run |
-| Shut down cleanly | Stop starting runs, finish the ones in progress, then close connections |
-| Schedules map jobs to times | A `Schedule` unit, one `module-name-schedules.ts` per module, collected into one list at initialization |
-| Schedules have unique names and use UTC | Time zones are stated explicitly when needed |
-| Jobs are thin | Build the request, call exactly one use case, map the result to an outcome |
-| Time comes from the run | Jobs pass `run.dueAt` to the use case, never read the clock |
-| Large jobs are split | In batches, or handed to a consumer through the outbox |
-| Errors are mapped in extensions | `toJobOutcome` selector per core error unit |
-| Process what is due | So missed runs are caught up and repeated runs change nothing |
-| One run per schedule at a time | The scheduler takes a lock named after the schedule |
-| Every run is reported | Alert when a schedule has not succeeded for too long |
-| Unexpected errors are caught at the top | Reported, the lock released, and other jobs keep running |
+| Configuration | Parsed at startup into a `Config` unit, including schedules that differ per environment |
+| Initialization | Contracts and use cases are built once per module in `main.ts`, never per run |
+| Shutdown | Stop starting runs, finish the ones in progress, then close connections |
+| Schedules | A `Schedule` unit maps a job to its times, one `module-name-schedules.ts` per module, collected into one list at initialization |
+| Schedule names | Unique, and UTC by default, with time zones stated explicitly when needed |
+| Thin jobs | Build the request, call exactly one use case, map the result to an outcome |
+| Time source | Jobs pass `run.dueAt` to the use case and never read the clock |
+| Large jobs | Split in batches, or handed to a consumer through the outbox |
+| Error mapping | `toJobOutcome` selector per core error unit |
+| Missed and repeated runs | Process what is due, so missed runs are caught up and repeated runs change nothing |
+| Overlapping runs | One run per schedule at a time: the scheduler takes a lock named after the schedule |
+| Monitoring | Every run is reported, alert when a schedule has not succeeded for too long |
+| Unexpected errors | Caught at the top: reported, the lock released, and other jobs keep running |
 | Testing | At least 70% coverage, mocking used sparingly, see [testing.md](./testing.md) |

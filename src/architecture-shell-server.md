@@ -1,8 +1,8 @@
 # Architecture: Server Shell
 
-This document covers the structure and rules for the Server Shell layer, such as an HTTP
-server exposing a REST or RPC API. The shell orchestrates the core via use cases,
-implements contracts, and handles requests. It contains no business logic.
+This document covers the structure and rules for the Server Shell, such as an HTTP server
+that offers a REST or RPC API. The shell calls the core through use cases, implements
+contracts, and handles requests. It holds no business logic.
 
 These conventions are not bound to any server framework. Examples use a framework-agnostic
 `HttpRequest`, `HttpResponse`, and `HttpHandler`. Map them to the framework in use.
@@ -14,8 +14,8 @@ These conventions are not bound to any server framework. Examples use a framewor
 The server shell is responsible for three things:
 
 1. Implementing contracts defined by the core
-2. Wiring contracts and use cases at initialization
-3. Handling requests: parsing input, calling a use case, and mapping the result to a
+2. Connecting contracts and use cases once, at startup
+3. Handling requests: checking the input, calling a use case, and turning the result into a
    response
 
 The shell may call core unit operators directly, including constructors and transformers.
@@ -27,16 +27,15 @@ outside world, such as reading or writing a database, go through use cases.
 ## Opinionated frameworks
 
 Some server frameworks decide where files go and how the app is put together. For example,
-NestJS builds every app out of its own modules, controllers, and providers. When you use
-such a framework, follow it. But keep the framework's files thin, so the architecture still
-holds:
+NestJS builds every app out of its own modules, controllers, and providers. When you use such
+a framework, follow it. But keep the framework's files thin, so the architecture still holds:
 
-- Framework files only connect the framework to our code. They contain no logic.
-- The core never changes for a framework. Use cases and contracts stay plain functions,
-  without framework decorators or imports.
-- When the framework does a job this document describes, such as routing, building things
-  at startup, or handling errors, let the framework do it. The rule behind the job still
-  applies. For example, use cases are still built once, and still get their contracts
+- Framework files only connect the framework to our code. They hold no logic.
+- The core never changes for a framework. Use cases and contracts stay plain functions, with
+  no framework decorators or imports.
+- When the framework already does a job this document describes, such as routing, building
+  things at startup, or handling errors, let the framework do it. The rule behind the job
+  still applies. For example, use cases are still built once, and still get their contracts
   through deps.
 
 The rest of this document describes the setup for frameworks that do not decide these
@@ -91,8 +90,8 @@ module-scoped unit is not accessible outside that module.
 ## Shell units
 
 Units in the shell follow the rules in [architecture-unit.md](./architecture-unit.md). Unlike
-core units, they may deviate from purity and immutability when needed, for example a unit
-that wraps a database driver. Keep the deviation contained to the operators that need it.
+core units, they may break the purity and immutability rules when needed, for example a unit
+that wraps a database driver. Keep it contained to the operators that need it.
 
 Shell extensions may extend core units. The most common case is mapping a core error to a
 response. See [Error mapping](#error-mapping).
@@ -135,9 +134,9 @@ export const parseConfig = (env: unknown): Result<Config, ConfigError> => ...
 A contract implementation binds a contract defined in the core to something in the shell,
 such as a database or an external API, so that use cases can use it. It is not a use case.
 
-Contract implementations live in `/contracts` at the module level. They receive their own
-dependencies via a constructor function, and are named after the technology they bind to,
-as `{contract-name}.{tech}.ts`. See [naming.md](./naming.md#files-kebab-case).
+Contract implementations live in `/contracts` at the module level. Each one is built by a
+function that receives what it needs, its deps. The file is named after the technology it
+uses, as `{contract-name}.{tech}.ts`. See [naming.md](./naming.md#files-kebab-case).
 
 ```ts
 // /contracts/find-order-by-id/find-order-by-id-deps.postgres.ts
@@ -190,10 +189,10 @@ The core decides what must change together. Contract implementations make it hap
     }
   ```
 
-- **A transaction contract** opens a transaction, builds contracts bound to it, and runs the
-  work. It commits when the work returns `Ok`, and rolls back when the work returns `Err` or
-  throws. Many database libraries only roll back on a throw, so the `Err` case must be
-  handled on purpose.
+- **A transaction contract** opens a transaction, builds contracts that use it, and runs the
+  work. It saves the changes (commits) when the work returns `Ok`. It undoes them (rolls
+  back) when the work returns `Err` or throws. Many database libraries only roll back when
+  something throws, so handle the `Err` case on purpose.
 - **A contract that receives events** saves them to an outbox table, in the same
   transaction as the change they describe. Each event unit is turned into a message DTO
   before it is saved. A separate process publishes it afterwards. See
@@ -274,8 +273,8 @@ Configuration, infrastructure, contracts, use cases, and the server are built on
 initialization in `main.ts`. Nothing is constructed per request except what the request
 itself carries.
 
-Initialization is also where modules are wired together. When a use case in one module
-depends on a contract from another, it is passed in here.
+Initialization is also where modules are connected to each other. When a use case in one
+module depends on a contract from another, it is passed in here.
 
 ```ts
 // main.ts
@@ -374,12 +373,12 @@ export const createAuthMiddlewares = (useCases: AuthUseCases): Middleware[] => [
 
 ## Handlers
 
-A handler turns one request into one use case call. It is almost devoid of logic, the
-server equivalent of a container component. A handler always:
+A handler turns one request into one use case call. It has almost no logic, and is the
+server version of a container component. A handler always:
 
 1. Parses the input into a DTO, and from there into the use case request
 2. Calls exactly one use case
-3. Maps the result to a response
+3. Turns the result into a response
 
 ```ts
 // /handlers/place-order/place-order-handler.ts
@@ -406,7 +405,7 @@ use case, which can depend on other use cases.
 
 ## DTOs
 
-A DTO (data transfer object) describes what goes over the wire: a request body, query
+A DTO (data transfer object) describes data that travels between apps: a request body, query
 parameters, or a response body. Each DTO is a schema unit. See
 [architecture-unit.md](./architecture-unit.md#schema).
 
@@ -415,8 +414,8 @@ Every input is parsed with a DTO schema before anything else touches it. Parsing
 use case request with the DTO unit's operators, calling core constructors where needed.
 
 Output goes the other way: core units returned by a use case are turned into a response DTO
-before they are sent. Core units never go over the wire as they are, so the core can change
-its representation without changing the API.
+before they are sent. Core units are never sent as they are, so the core can change how it
+stores data without changing the API.
 
 DTOs live in the module's `/dtos` directory. When a client app also needs them, such as in a
 fullstack app, they move into a `shell` package.
@@ -444,8 +443,8 @@ export const toHttpResponse = (error: PlaceOrderError): HttpResponse => {
 }
 ```
 
-The `switch` covers every variant, so adding a variant to the core error fails to compile
-until the mapping handles it.
+The `switch` covers every variant. So when you add a variant to the core error, the code
+will not compile until the mapping handles it.
 
 Error responses expose a stable `code` taken from the error's `kind`, never internal details
 such as stack traces or database messages.
@@ -497,21 +496,21 @@ coverage, with mocking used sparingly.
 
 | Rule | Description |
 |---|---|
-| Opinionated frameworks are followed thinly | Framework files only connect to our code, the core never changes |
-| Unit operators can be called directly | Core operators are pure and immutable, so the shell may call them |
-| Outside world goes through use cases | Reading or writing data always goes through a use case |
+| Opinionated frameworks | Followed thinly, framework files only connect to our code, the core never changes |
+| Calling operators | Core operators are pure and immutable, so the shell may call them directly |
+| Use cases | Reading or writing data always goes through a use case |
 | Parse at the edge | All data, including errors, is parsed into units where it enters |
-| Configuration is parsed at startup | Into a `Config` unit, never read directly elsewhere |
-| Contracts and use cases are built at initialization | Once per module in `main.ts`, never per request |
-| Shut down cleanly | Stop taking requests, finish the ones in progress, then close connections |
-| Contract implementations make changes happen together | One database transaction per contract, a version check for concurrent changes |
-| Transaction contracts roll back on `Err` | Not only when the work throws |
-| Routes map paths to handlers | A `Route` unit, one `module-name-routes.ts` per module, collected into one list at initialization |
-| Contract implementations name their tech | `{contract-name}.{tech}.ts`, such as `find-order-by-id.postgres.ts` |
-| Handlers are thin | Parse, call exactly one use case, map the result |
-| Input is parsed with DTOs | Every input is parsed before use, a failed parse is a `400` response |
-| Core units never go over the wire | Use cases' results are turned into response DTOs |
-| Errors are mapped in extensions | `toHttpResponse` selector per core error unit |
-| Authentication in the shell, authorization in the core | Middleware finds the actor, the use case decides what it may do |
-| Unexpected errors are caught at the top | A top-level error handler reports them and returns a generic `500` |
+| Configuration | Parsed at startup into a `Config` unit, never read directly elsewhere |
+| Initialization | Contracts and use cases are built once per module in `main.ts`, never per request |
+| Shutdown | Stop taking requests, finish the ones in progress, then close connections |
+| Transactions | Contract implementations make changes happen together: one database transaction per contract, a version check for concurrent changes |
+| Transaction contracts | Roll back on `Err`, not only when the work throws |
+| Routes | A `Route` unit maps a path to a handler, one `module-name-routes.ts` per module, collected into one list at initialization |
+| Implementation names | `{contract-name}.{tech}.ts`, such as `find-order-by-id.postgres.ts` |
+| Thin handlers | Parse, call exactly one use case, map the result |
+| Input DTOs | Every input is parsed before use, a failed parse is a `400` response |
+| Response DTOs | Core units are never sent as they are, use cases' results are turned into response DTOs |
+| Error mapping | `toHttpResponse` selector per core error unit |
+| Authentication and authorization | Authentication in the shell, authorization in the core: middleware finds the actor, the use case decides what it may do |
+| Unexpected errors | Caught at the top: a top-level error handler reports them and returns a generic `500` |
 | Testing | At least 70% coverage, mocking used sparingly, see [testing.md](./testing.md) |

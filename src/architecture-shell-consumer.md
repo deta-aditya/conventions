@@ -1,14 +1,14 @@
 # Architecture: Consumer Shell
 
-This document covers the structure and rules for the Consumer Shell layer: an app that reads
-messages from a queue or an event stream and reacts to them. Examples are a worker that
-reacts to `orderPlaced` events, or one that processes jobs from a job queue. The shell
-orchestrates the core via use cases, implements contracts, and handles messages. It
-contains no business logic.
+This document covers the structure and rules for the Consumer Shell: an app that reads
+messages from a queue and reacts to them. Examples are a worker that reacts to `orderPlaced`
+events, or one that processes jobs from a job queue. The shell calls the core through use
+cases, implements contracts, and handles messages. It holds no business logic.
 
-These conventions are not bound to any message broker or queue library. Examples use a
-broker-agnostic `Message`, `MessageHandler`, and `MessageOutcome`. Map them to the library
-in use.
+A broker is the system that stores and delivers the messages, such as RabbitMQ, Kafka, or a
+cloud queue. These conventions are not tied to any broker or queue library. Examples use a
+`Message`, `MessageHandler`, and `MessageOutcome` that work with any of them. Map them to the
+library you use.
 
 The consumer shell works a lot like the [server shell](./architecture-shell-server.md). A
 message is handled like a request. This document repeats the shared rules briefly, and goes
@@ -21,8 +21,8 @@ into detail on what is different about messages.
 The consumer shell is responsible for three things:
 
 1. Implementing contracts defined by the core
-2. Wiring contracts and use cases at initialization
-3. Handling messages: parsing the message, calling a use case, and telling the broker what
+2. Connecting contracts and use cases once, at startup
+3. Handling messages: checking the message, calling a use case, and telling the broker what
    to do with the message next
 
 The shell may call core unit operators directly, including constructors and transformers.
@@ -32,8 +32,7 @@ What makes messages different from requests:
 
 - **A message can arrive more than once.** Most brokers promise that a message arrives *at
   least* once, not *exactly* once. Handling the same message twice must be safe.
-- **A message can arrive out of order.** A later event can be handled before an earlier
-  one.
+- **A message can arrive out of order.** A later event can be handled before an earlier one.
 - **Nobody is waiting for an answer.** There is no response to send back. Instead, the
   handler tells the broker whether the message is done, should be tried again, or should be
   put aside.
@@ -156,7 +155,7 @@ use cases in `module-name-use-cases.ts`. This is the same as in the
 
 Configuration, infrastructure, contracts, use cases, and the consumer are built once, at
 initialization in `main.ts`. Nothing is constructed per message except what the message
-itself carries. Initialization is also where modules are wired together.
+itself carries. Initialization is also where modules are connected to each other.
 
 ```ts
 // main.ts
@@ -190,8 +189,8 @@ process.on('SIGTERM', async () => {
 
 When the app is told to stop, it stops taking new messages, lets the messages it is already
 handling finish, and only then closes its connections. A message that is cut off halfway is
-not lost, since the broker sends it again, but it costs a retry and can leave work half
-done outside a transaction.
+not lost, since the broker sends it again. But it costs a retry, and it can leave work half
+done if that work was not inside a transaction.
 
 ---
 
@@ -241,12 +240,12 @@ after the message it reads. The subscription says which message it reads.
 
 ## Handlers
 
-A handler turns one message into one use case call. It is almost devoid of logic, like a
-server handler. A handler always:
+A handler turns one message into one use case call. It has almost no logic, like a server
+handler. A handler always:
 
 1. Parses the message into a DTO, and from there into the use case request
 2. Calls exactly one use case
-3. Maps the result to a message outcome
+3. Turns the result into a message outcome
 
 ```ts
 // /handlers/reserve-stock/reserve-stock-handler.ts
@@ -271,11 +270,11 @@ more than one use case.
 ### Message DTOs
 
 A message DTO describes the body of a message. Like any DTO, it is a schema unit, and core
-units never go over the wire as they are. See
+units are never sent as they are. See
 [DTOs in the server shell](./architecture-shell-server.md#dtos).
 
 A message DTO is a promise between the app that publishes the message and every app that
-reads it. Change it the way you would change a public API: add optional fields freely, but
+reads it. Change it the way you would change a public API: you may add optional fields, but
 never remove or rename a field while a reader still uses it. When the change cannot be made
 safely, publish a new message, such as `order.placed.v2`, next to the old one.
 
@@ -288,9 +287,9 @@ message next:
 
 | Outcome | Meaning | When |
 |---|---|---|
-| `ack` | The message is done. Remove it from the queue. | The use case succeeded, or the message was already handled |
+| `ack` | The message is done. Remove it from the queue. ("Ack" is short for "acknowledge".) | The use case succeeded, or the message was already handled |
 | `retry` | Try the message again later. | A temporary problem that may go away, such as a version conflict or a service that is down |
-| `deadLetter` | Put the message aside for a person to look at. | A problem that will never go away by retrying, such as a message that cannot be parsed |
+| `deadLetter` | Move the message to a separate "dead letter" queue, for a person to look at. | A problem that will never go away by retrying, such as a message that cannot be parsed |
 
 ```ts
 // /common/units/message-outcome/message-outcome.ts
@@ -303,14 +302,15 @@ export type MessageOutcome =
   | { kind: 'deadLetter'; reason: string }
 ```
 
-A message that fails to parse is always dead-lettered, never retried. It will fail the same
-way every time, and retrying it forever blocks the messages behind it.
+A message that cannot be parsed always goes to the dead letter queue and is never retried.
+It would fail the same way every time, and retrying it forever would block the messages
+behind it.
 
 ### Error mapping
 
-Expected errors are values, and each one is mapped to an outcome in a shell extension of the
-core error unit, as a selector named `toMessageOutcome`. This is the consumer equivalent of
-the server shell's `toHttpResponse`.
+Expected errors are values. Each one is turned into an outcome by a selector named
+`toMessageOutcome`, kept in a shell extension of the core error unit. This is the consumer
+version of the server shell's `toHttpResponse`.
 
 ```ts
 // /extensions/reserve-stock-error/reserve-stock-error.ext.ts
@@ -327,14 +327,14 @@ export const toMessageOutcome = (error: ReserveStockError): MessageOutcome => {
 ```
 
 Think about each error on its own. Some business errors are a normal answer, not a failure.
-For example, if stock runs out, the use case may publish an `outOfStock` event and succeed,
-so the message is acked.
+For example, if stock runs out, the use case may publish an `outOfStock` event and succeed.
+Then the message is acked.
 
 ### Retries
 
 Retries are limited. After a set number of attempts, a message that keeps asking for a retry
-is dead-lettered instead. Wait longer between each attempt, so a service that is down has
-time to come back. Most brokers can do both, so let the broker do it where possible, and
+goes to the dead letter queue instead. Wait longer between each attempt, so a service that is
+down has time to come back. Most brokers can do both. Let the broker do it where you can, and
 set the limit in `Config`.
 
 ---
@@ -343,7 +343,7 @@ set the limit in `Config`.
 
 A message can arrive more than once, so handling it twice must have the same effect as
 handling it once. This is called being idempotent. There are two ways to get there. Prefer
-the first.
+the first one.
 
 1. **Make the change safe to repeat.** Set a value instead of adding to it, such as
    "status is `shipped`" instead of "add one to the shipped count". Running it twice changes
@@ -374,14 +374,14 @@ check is never done quietly in a wrapper around the handler.
 
 ## Message order
 
-Do not rely on messages arriving in the order they were sent. Some brokers keep the order
+Do not count on messages arriving in the order they were sent. Some brokers keep the order
 for messages with the same key, but a retry can still change it.
 
 When order matters, use the `version` field from
 [Transactions and consistency](./architecture-core.md#2-concurrent-changes-a-version-field).
-The message carries the version of the thing it describes. A message with a version older
-than the one already saved is stale. The use case returns `{ kind: 'alreadyHandled' }` for
-it, and the handler acks it.
+The message carries the version of the thing it describes. A message with an older version
+than the one already saved is out of date. The use case returns `{ kind: 'alreadyHandled' }`
+for it, and the handler acks it.
 
 ---
 
@@ -392,13 +392,14 @@ they describe. See [Transactions and consistency](./architecture-core.md#4-acros
 A separate process, the outbox publisher, reads the outbox table, publishes each event to
 the broker, and marks it as published.
 
-- It is a shell concern with no business logic. It lives in the consumer app, or in its own
-  app, and the outbox table and message DTOs live in a `server` package shared with the apps
-  that write to it.
+- It is shell code with no business logic. It lives in the consumer app, or in its own app.
+  The outbox table and the message DTOs live in a `server` package, shared with the apps that
+  write to it.
 - It may publish an event more than once, such as when it stops after publishing but before
-  marking the event. This is one more reason every handler must be safe to repeat.
-- It publishes the message DTO as it was saved. It never reads core units back to rebuild a
-  message.
+  marking the event as published. This is one more reason every handler must be safe to
+  repeat.
+- It publishes the message DTO exactly as it was saved. It never reads core units back to
+  rebuild a message.
 
 ---
 
@@ -430,22 +431,22 @@ coverage, with mocking used sparingly.
 
 | Rule | Description |
 |---|---|
-| Opinionated frameworks are followed thinly | Framework files only connect to our code, the core never changes |
-| Unit operators can be called directly | Core operators are pure and immutable, so the shell may call them |
-| Outside world goes through use cases | Reading or writing data always goes through a use case |
+| Opinionated frameworks | Followed thinly, framework files only connect to our code, the core never changes |
+| Calling operators | Core operators are pure and immutable, so the shell may call them directly |
+| Use cases | Reading or writing data always goes through a use case |
 | Parse at the edge | All data, including errors, is parsed into units where it enters |
-| Configuration is parsed at startup | Into a `Config` unit, never read directly elsewhere |
-| Contracts and use cases are built at initialization | Once per module in `main.ts`, never per message |
-| Shut down cleanly | Stop taking messages, finish the ones in progress, then close connections |
-| Subscriptions map topics to handlers | A `Subscription` unit, one `module-name-subscriptions.ts` per module, collected into one list at initialization |
-| Handlers are thin | Parse, call exactly one use case, map the result to an outcome |
-| Message DTOs are a public promise | Never remove or rename a field a reader still uses |
-| Every message ends in an outcome | `ack`, `retry`, or `deadLetter` |
-| Unparseable messages are dead-lettered | Never retried |
-| Errors are mapped in extensions | `toMessageOutcome` selector per core error unit |
-| Retries are limited | Then dead-lettered, with a longer wait between attempts |
-| Handling a message twice is safe | Make the change safe to repeat, or remember the message id in the same transaction |
-| Never rely on message order | Use the `version` field to spot stale messages |
-| The outbox publisher has no logic | Publishes saved message DTOs, may publish more than once |
-| Unexpected errors are retried | A top-level error handler reports them and returns `retry` |
+| Configuration | Parsed at startup into a `Config` unit, never read directly elsewhere |
+| Initialization | Contracts and use cases are built once per module in `main.ts`, never per message |
+| Shutdown | Stop taking messages, finish the ones in progress, then close connections |
+| Subscriptions | A `Subscription` unit maps a topic to a handler, one `module-name-subscriptions.ts` per module, collected into one list at initialization |
+| Thin handlers | Parse, call exactly one use case, map the result to an outcome |
+| Message DTOs | A public promise: never remove or rename a field a reader still uses |
+| Message outcomes | Every message ends in one: `ack`, `retry`, or `deadLetter` |
+| Unparsable messages | Go to the dead letter queue, never retried |
+| Error mapping | `toMessageOutcome` selector per core error unit |
+| Retries | Limited, with a longer wait between attempts, then the dead letter queue |
+| Duplicate messages | Handling a message twice is safe, make the change safe to repeat, or remember the message id in the same transaction |
+| Message order | Never rely on it, use the `version` field to spot stale messages |
+| Outbox publisher | Has no logic, publishes saved message DTOs, may publish more than once |
+| Unexpected errors | Retried: a top-level error handler reports them and returns `retry` |
 | Testing | At least 70% coverage, mocking used sparingly, see [testing.md](./testing.md) |
