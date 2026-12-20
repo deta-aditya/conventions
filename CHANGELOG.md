@@ -7,6 +7,24 @@ the [README](README.md#versioning).
 
 ## Unreleased
 
+### Changed
+
+**Repository**
+
+- The code documents moved from `src/` to [src/code/](src/code/architecture.md).
+
+### Added
+
+**Process**
+
+- [Process](src/process/README.md): the steps from the business to working software, working in slices, checking every step, and going back.
+- [Step 1: Domain discovery](src/process/1-domain-discovery/README.md): the analyst role, the screen test, how to work, refactoring, and a check.
+- A [domain model template](src/process/1-domain-discovery/template.md).
+
+---
+
+## 0.5.0 - 2026-11-16
+
 ### Added
 
 **README**
@@ -15,7 +33,7 @@ the [README](README.md#versioning).
 
 **Architecture**
 
-- A Summary table at the end of [architecture.md](src/architecture.md), like the other documents have.
+- A Summary table at the end of [architecture.md](src/code/architecture.md), like the other documents have.
 
 ### Fixed
 
@@ -32,10 +50,10 @@ the [README](README.md#versioning).
 - The Rule column in the summary tables of the UI, server, consumer, and cron shell documents now holds short labels, with the full sentence in the Description column.
 - "Non-anemic" is now "Functions live with their type".
 - "Page composition root" is now "Page setup".
-- "Deterministic" in [testing.md](src/testing.md) is now "Predictable tests".
-- A few headings in [react.md](src/react.md) were shortened.
+- "Deterministic" in [testing.md](src/code/testing.md) is now "Predictable tests".
+- A few headings in [react.md](src/code/react.md) were shortened.
 - The UI shell Overview now explains the action, state, and command loop in a few words.
-- Core examples use `T[]` instead of `Array<T>` outside generics, following [typescript.md](src/typescript.md).
+- Core examples use `T[]` instead of `Array<T>` outside generics, following [typescript.md](src/code/typescript.md).
 
 ---
 
@@ -69,12 +87,12 @@ the [README](README.md#versioning).
 
 **New documents**
 
-- [architecture-shell-consumer.md](src/architecture-shell-consumer.md): configuration,
+- [architecture-shell-consumer.md](src/code/architecture-shell-consumer.md): configuration,
   initialization and clean shutdown, subscriptions as a `Subscription` unit, message
   handlers, message DTOs, message outcomes (`ack`, `retry`, `deadLetter`), error mapping
   with `toMessageOutcome`, limited retries, duplicate messages, message order, the outbox
   publisher, unexpected errors, and testing for consumer apps.
-- [architecture-shell-cron.md](src/architecture-shell-cron.md): platform schedulers,
+- [architecture-shell-cron.md](src/code/architecture-shell-cron.md): platform schedulers,
   configuration, initialization and clean shutdown, schedules as a `Schedule` unit, jobs,
   time taken from the run, large jobs, job outcomes with `toJobOutcome`, missed and
   repeated runs, overlapping runs, monitoring, unexpected errors, and testing for cron apps.
@@ -226,15 +244,15 @@ the [README](README.md#versioning).
 
 **New documents**
 
-- [architecture-unit.md](src/architecture-unit.md): units as a concept used in every
+- [architecture-unit.md](src/code/architecture-unit.md): units as a concept used in every
   layer, not only the core. The unit rules moved here from
-  [architecture-core.md](src/architecture-core.md).
-- [architecture-repository.md](src/architecture-repository.md): apps, the six package
+  [architecture-core.md](src/code/architecture-core.md).
+- [architecture-repository.md](src/code/architecture-repository.md): apps, the six package
   categories (`polyfill`, `core`, `shell`, `client`, `server`, `tooling`), import rules,
   package exports, and the conventions version.
-- [testing.md](src/testing.md): coverage targets, test placement and structure, test names,
+- [testing.md](src/code/testing.md): coverage targets, test placement and structure, test names,
   arrange-act-assert, test data and fixtures, assertions, determinism, and mocking.
-- [architecture-shell-server.md](src/architecture-shell-server.md): configuration,
+- [architecture-shell-server.md](src/code/architecture-shell-server.md): configuration,
   contract implementations, initialization, routes, handlers, DTOs, error mapping,
   authentication and authorization, unexpected errors, and testing for server apps. When a
   server framework decides its own structure, follow it, but keep its files thin so the

@@ -10,22 +10,33 @@ versions.
 
 ## Documents
 
-Start with [Architecture](src/architecture.md), then read the rest as needed.
+The documents come in two groups: how to decide what to build, and how the code should look.
+
+### Process
 
 | Document | Covers |
 |---|---|
-| [Architecture](src/architecture.md) | Functional core and imperative shell, modules, dependency direction |
-| [Architecture: Repository](src/architecture-repository.md) | `apps/` and `packages/`, package categories, import rules, package exports, and the conventions version |
-| [Architecture: Unit](src/architecture-unit.md) | Units, operators, and extensions, the building blocks used in every layer |
-| [Architecture: Core](src/architecture-core.md) | Extensions, units, contracts, use cases, transactions, and events in the core |
-| [Architecture: UI Shell](src/architecture-shell-ui.md) | Pages, page error boundaries, stores, commands, initialization, use case providers, and contract implementations |
-| [Architecture: Server Shell](src/architecture-shell-server.md) | Configuration, initialization, routes, handlers, DTOs, error mapping, and authentication |
-| [Architecture: Consumer Shell](src/architecture-shell-consumer.md) | Subscriptions, message handlers, message outcomes, retries, duplicate and out-of-order messages, and the outbox publisher |
-| [Architecture: Cron Shell](src/architecture-shell-cron.md) | Schedules, jobs, job outcomes, missed, repeated, and overlapping runs, and monitoring |
-| [Testing](src/testing.md) | Coverage targets, test structure, test data, mocking, and testing framework units |
-| [Naming](src/naming.md) | Casing, booleans, type parameters, discriminated union variants, use cases, contracts, and files |
-| [TypeScript](src/typescript.md) | Type definitions, functions, classes, parsing, and inference |
-| [React](src/react.md) | Components, hooks, state, context, and effects |
+| [Process](src/process/README.md) | The steps from the business to working software, working in slices, and going back |
+| [Step 1: Domain discovery](src/process/1-domain-discovery/README.md) | Finding the business's words, rules, and workflows, with a [domain model template](src/process/1-domain-discovery/template.md) |
+
+### Code
+
+Start with [Architecture](src/code/architecture.md), then read the rest as needed.
+
+| Document | Covers |
+|---|---|
+| [Architecture](src/code/architecture.md) | Functional core and imperative shell, modules, dependency direction |
+| [Architecture: Repository](src/code/architecture-repository.md) | `apps/` and `packages/`, package categories, import rules, package exports, and the conventions version |
+| [Architecture: Unit](src/code/architecture-unit.md) | Units, operators, and extensions, the building blocks used in every layer |
+| [Architecture: Core](src/code/architecture-core.md) | Extensions, units, contracts, use cases, transactions, and events in the core |
+| [Architecture: UI Shell](src/code/architecture-shell-ui.md) | Pages, page error boundaries, stores, commands, initialization, use case providers, and contract implementations |
+| [Architecture: Server Shell](src/code/architecture-shell-server.md) | Configuration, initialization, routes, handlers, DTOs, error mapping, and authentication |
+| [Architecture: Consumer Shell](src/code/architecture-shell-consumer.md) | Subscriptions, message handlers, message outcomes, retries, duplicate and out-of-order messages, and the outbox publisher |
+| [Architecture: Cron Shell](src/code/architecture-shell-cron.md) | Schedules, jobs, job outcomes, missed, repeated, and overlapping runs, and monitoring |
+| [Testing](src/code/testing.md) | Coverage targets, test structure, test data, mocking, and testing framework units |
+| [Naming](src/code/naming.md) | Casing, booleans, type parameters, discriminated union variants, use cases, contracts, and files |
+| [TypeScript](src/code/typescript.md) | Type definitions, functions, classes, parsing, and inference |
+| [React](src/code/react.md) | Components, hooks, state, context, and effects |
 
 ---
 
@@ -37,7 +48,7 @@ repository and for one you are moving over.
 ### 1. Lay out the repository
 
 Put deployable apps in `apps/` and shared code in `packages/`, even when there is only one
-app. See [Architecture: Repository](src/architecture-repository.md).
+app. See [Architecture: Repository](src/code/architecture-repository.md).
 
 ```
 /apps
@@ -86,7 +97,10 @@ them. Everything else builds on these.
 
 ### 4. Write the first core module
 
-In the `core` package, create one module for one area of the business, such as `order`,
+First find out what to build. Run
+[domain discovery](src/process/1-domain-discovery/README.md) for one workflow.
+
+Then, in the `core` package, create one module for one area of the business, such as `order`,
 with these directories:
 
 ```
@@ -99,8 +113,8 @@ with these directories:
 
 Start with the units: the types and the operators that work on them. Add contracts for the
 data the module needs from outside, then use cases for the operations the app performs. See
-[Architecture: Unit](src/architecture-unit.md) and
-[Architecture: Core](src/architecture-core.md).
+[Architecture: Unit](src/code/architecture-unit.md) and
+[Architecture: Core](src/code/architecture-core.md).
 
 ### 5. Build each app from its shell document
 
@@ -108,10 +122,10 @@ Each kind of app has its own document. Follow its directory structure and initia
 
 | App | Read |
 |---|---|
-| A UI, such as a web app | [Architecture: UI Shell](src/architecture-shell-ui.md) |
-| An HTTP API | [Architecture: Server Shell](src/architecture-shell-server.md) |
-| A worker that reads from a queue | [Architecture: Consumer Shell](src/architecture-shell-consumer.md) |
-| Scheduled jobs | [Architecture: Cron Shell](src/architecture-shell-cron.md) |
+| A UI, such as a web app | [Architecture: UI Shell](src/code/architecture-shell-ui.md) |
+| An HTTP API | [Architecture: Server Shell](src/code/architecture-shell-server.md) |
+| A worker that reads from a queue | [Architecture: Consumer Shell](src/code/architecture-shell-consumer.md) |
+| Scheduled jobs | [Architecture: Cron Shell](src/code/architecture-shell-cron.md) |
 
 Every app follows the same steps at startup: parse the config, build the contract
 implementations, build the use cases, then start.
@@ -120,15 +134,15 @@ implementations, build the use cases, then start.
 
 While writing code, keep these close:
 
-- [Naming](src/naming.md), for names of files, types, use cases, and contracts
-- [Testing](src/testing.md), for coverage targets and how tests are written
-- [TypeScript](src/typescript.md), and [React](src/react.md) if you use React
+- [Naming](src/code/naming.md), for names of files, types, use cases, and contracts
+- [Testing](src/code/testing.md), for coverage targets and how tests are written
+- [TypeScript](src/code/typescript.md), and [React](src/code/react.md) if you use React
 
 ### Moving an existing repository
 
 Do not move everything at once. Set the root version, then move one package or app at a
 time. A package that has not moved yet can declare an older version, or none, until it does.
-See [Conventions version](src/architecture-repository.md#conventions-version).
+See [Conventions version](src/code/architecture-repository.md#conventions-version).
 
 ---
 
@@ -136,6 +150,7 @@ See [Conventions version](src/architecture-repository.md#conventions-version).
 
 | Term | Meaning |
 |---|---|
+| Domain model | The written result of domain discovery: the business's words, actors, domain objects, rules, and workflows |
 | Core | The business logic. It is pure: it only works from its input, and it never reads or writes anything outside the program or imports a framework |
 | Shell | The outer layer that talks to the real world and calls the core |
 | App | A deployable shell in `apps/`, never imported by anything |
@@ -179,4 +194,4 @@ major version.
 Projects that adopt these conventions declare which version they follow in the
 `conventions.version` field of their root `package.json`. A package or app may override it
 while it migrates to a newer version. See
-[architecture-repository.md](src/architecture-repository.md#conventions-version).
+[architecture-repository.md](src/code/architecture-repository.md#conventions-version).
