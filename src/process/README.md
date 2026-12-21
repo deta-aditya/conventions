@@ -12,7 +12,7 @@ Anyone can follow them: a person, an AI agent with any tool, or both together.
 | Step | Question | Output |
 |---|---|---|
 | [1. Domain discovery](./1-domain-discovery/README.md) | What does the business do, and by which rules? | Domain model |
-| 2. Architectural mapping (not written yet) | Where does each part of the domain model go in the architecture? | Technical design |
+| [2. Architectural mapping](./2-architectural-mapping/README.md) | Where does each part of the domain model go in the architecture? | Technical design |
 | 3. Software development (not written yet) | How do we build the technical design? | Working software |
 
 Each step takes the output of the step before it. The outputs live in the project's own
@@ -23,7 +23,7 @@ repository, next to the code they describe.
 ## Work in slices
 
 Do not finish one step for the whole system before starting the next. Pick one slice, such
-as one workflow, and take it through all three steps. Then pick the next one. Mistakes show
+as one workflow or one view, and take it through all three steps. Then pick the next one. Mistakes show
 up early this way.
 
 ---
