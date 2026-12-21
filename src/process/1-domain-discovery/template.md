@@ -64,6 +64,8 @@ Status is `found` (seen in existing software, not yet confirmed) or `confirmed`.
 |---|---|---|---|
 | R1 | An order cannot be cancelled after it has shipped | An order shipped on Monday cannot be cancelled on Tuesday | confirmed |
 | R2 | An order needs at least one product | An order with no products cannot be placed | confirmed |
+| R3 | A customer sees only their own orders | Ana cannot see the orders Ben placed | confirmed |
+| R4 | A customer can cancel only their own orders | Ana cannot cancel an order Ben placed | confirmed |
 
 ---
 
@@ -93,10 +95,36 @@ Status is `listed` (only named), `draft` (being worked out), or `agreed` (checke
 **What can go wrong:**
 
 - The order has already shipped, so it cannot be cancelled (R1).
+- The order belongs to another customer (R4).
 
 **What follows:** The warehouse is told not to pack it.
 
-**Rules:** R1.
+**Rules:** R1, R4.
+
+---
+
+## Views
+
+What an actor needs to know, and by which rules. A view changes nothing. Reports are views
+too.
+
+Status is `listed` (only named), `draft` (being worked out), or `agreed` (checked).
+
+| View | Status |
+|---|---|
+| My orders | agreed |
+| Monthly sales | listed |
+
+### My orders
+
+**Actor:** Customer.
+
+**Purpose:** To follow their orders, and to pick one to cancel.
+
+**Shows:** Each of the customer's orders, with its products, its total, its state, and
+whether it can still be cancelled (R1).
+
+**Rules:** R1, R3.
 
 ---
 
@@ -114,3 +142,5 @@ Things noticed during discovery that are not business rules, such as screen beha
 technical limits.
 
 - The order list shows 20 orders per page.
+- My orders is sorted newest first.
+- The cancel button is disabled while the order is being cancelled.

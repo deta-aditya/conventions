@@ -1,6 +1,6 @@
 # Step 1: Domain discovery
 
-Find out what the business does, and by which rules. No code and no technical design comes
+Find out what the business does, what it needs to know, and by which rules. No code and no technical design comes
 out of this step.
 
 ---
@@ -51,18 +51,44 @@ model.
 
 ---
 
+## Workflows and views
+
+The business does two kinds of things, and the domain model lists them apart.
+
+A **workflow** is one thing the business gets done, from start to end, such as "cancel an
+order". It changes something in the business. It has a trigger, an actor, and an outcome.
+
+A **view** is what an actor needs to know, and by which rules, such as "my orders" or
+"monthly sales". It changes nothing. A report is a view too. There is no separate kind for
+reports, however large they are.
+
+Not every read is a view. Apply the screen test:
+
+| Read | Rule in it? | Where it goes |
+|---|---|---|
+| A customer sees their own orders, and no one else's | Yes | View, with its rule |
+| An order shows whether it can still be cancelled | Yes | View, citing the rule that decides it |
+| Monthly sales count refunded orders as zero | Yes | View, with its rule |
+| The order list is sorted newest first | No | Left for step 2 |
+
+Views often come out of workflow steps. "The customer picks one of their orders" means the
+customer can see their orders, which is a view. Write it down as one.
+
+---
+
 ## How to work
 
 1. **Frame it.** Ask what the software is for, who uses it, and what is out of scope.
-2. **List the workflows** by name only. A workflow is one thing the business gets done,
-   from start to end, such as "place an order". Then pick one to go deep on.
+2. **List the workflows and views** by name only. Then pick one to go deep on.
 3. **Tell it as a story.** "A customer places an order. What happens next? Who does it?"
+   For a view: "What does the customer need to know here, and why?"
 4. **Probe for rules** with concrete cases. "Can they cancel after it has shipped? What if
    only part of it has shipped?"
-5. **Write down** the words, actors, domain objects, and rules that appeared in the story.
+5. **Write down** the words, actors, domain objects, views, and rules that appeared in the
+   story.
 6. **Check** the result. Then take this slice to step 2.
 
-Find workflows before domain objects. If you start by listing things, you end up with
+Find workflows and views before domain objects. If you start by listing things, you end up with
 objects that nothing needs.
 
 Expect a lot of going back and forth between 3, 4, and 5.
@@ -100,16 +126,17 @@ were the business.
 
 Do this check for the slice before it goes to step 2.
 
-- [ ] The workflow has a trigger, an actor, an outcome, and its failure cases
-- [ ] Every rule has a number and an example, and belongs to a workflow
+- [ ] A workflow has a trigger, an actor, an outcome, and its failure cases
+- [ ] A view has an actor, a purpose, and what it shows
+- [ ] Every rule has a number and an example, and belongs to a workflow or a view
 - [ ] Every rule in the slice is `confirmed`
-- [ ] Every domain object appears in a workflow
+- [ ] Every domain object appears in a workflow or a view
 - [ ] Every business word used is listed under language, with one meaning
 - [ ] There are no technical words, except under **Left for step 2**
 - [ ] No open question blocks this slice
 - [ ] A person who knows the business has read it and agrees
 
-When the check passes, mark the workflow `agreed`.
+When the check passes, mark the workflow or view `agreed`.
 
 ---
 
