@@ -20,6 +20,13 @@ the [README](README.md#versioning).
 - [Process](src/process/README.md): the steps from the business to working software, working in slices, checking every step, and going back.
 - [Step 1: Domain discovery](src/process/1-domain-discovery/README.md): the analyst role, the screen test, how to work, refactoring, and a check.
 - A [domain model template](src/process/1-domain-discovery/template.md).
+- Views in step 1: what an actor needs to know, and by which rules. Reports are views. The
+  template has a Views section.
+- [Step 2: Architectural mapping](src/process/2-architectural-mapping/README.md): the
+  architect role, the one-home test, where each part of the domain model goes, workflows
+  and views as use cases, the shell and UI structure, how detailed a design is, and a check.
+- A [technical design template](src/process/2-architectural-mapping/template.md) and a module
+  map in `docs/design/modules.md`.
 
 ---
 
