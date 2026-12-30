@@ -70,7 +70,7 @@ A UI shell is a client app in `apps/`. Code shared with other client apps goes i
 /apps/web/src
   main.tsx             # entry point, builds config, contracts, use cases, and router, renders the app
   /common              # optional, shared across all modules
-    /units             # e.g. Config
+    /units             # e.g. Config, Loadable
   /module-name
     /pages
       /login
@@ -83,10 +83,12 @@ A UI shell is a client app in `apps/`. Code shared with other client apps goes i
           use-login-effect.ts
         /components    # page-scoped presentational components
         /containers    # page-scoped container components
+        /subpages      # page-scoped subpages, such as modals and panels
         index.tsx      # sets up the page: providers, error boundary, anything else needed
         login.tsx      # page view component
         login-store.ts # createStore call for this page
         login-styles.ts
+    /subpages          # module-scoped subpages
     /components        # module-scoped presentational components
       /auth-error-panel
         index.ts
@@ -211,7 +213,15 @@ into separate names, so other files can import each one directly instead of writ
 `store.something`.
 
 A store belongs to one page by default. A store for a whole module or the whole app is
-allowed when pages really need to share state.
+allowed when pages really need to share state. A [subpage](#subpages) has its own store, the
+same way as a page.
+
+The store provider takes its first state in one of two ways:
+
+- **`initialState`**, the first state, when nothing has to happen yet.
+- **`init`**, a pair of the first state and the first commands, when work has to start as
+  soon as the store is created, such as loading data. The pair comes from a constructor of the
+  state unit, such as `initOrderDetail`. Never start that work in a `useEffect`.
 
 ```ts
 // login-store.ts
@@ -359,6 +369,442 @@ const useLoginEffect = () => {
     }
   })
 }
+```
+
+---
+
+## Subpages
+
+A subpage is a part of a page with its own state and actions, such as a modal, a panel, or a
+drawer. It is built like a small page that lives inside a page.
+
+Use a subpage only when the part has state and actions of its own. A part that only shows the
+page's state and dispatches the page's actions is a
+[container component](#container-components).
+
+### Structure
+
+A subpage has the same parts as a page: its own units for state, actions, and commands, with
+the reducer in the state unit, its own store, a view, and a `useXEffect` hook when it has
+commands. Its `index.tsx` sets it up, like a page's.
+
+```
+/pages
+  /my-orders
+    /subpages
+      /cancel-order
+        /units
+          cancel-order-state.ts
+          cancel-order-action.ts
+          cancel-order-command.ts
+        /hooks
+          use-cancel-order-effect.ts
+        /components
+        /containers
+        index.tsx            # sets up the subpage: store provider, error boundary from props
+        cancel-order.tsx     # subpage view component
+        cancel-order-store.ts
+    index.tsx
+    my-orders.tsx
+    my-orders-store.ts
+```
+
+A subpage lives at the narrowest scope that covers every page using it, the same as
+[components](#components):
+
+| Scope | Location | Used by |
+|---|---|---|
+| Module | `/module-name/subpages` | Any page in the module |
+| Page | `/module-name/pages/page-name/subpages` | Only that page |
+
+Start at the page scope. Move a subpage up when a second page needs it.
+
+### Opening and closing
+
+The page decides whether a subpage is open, and with what input. That is part of the page's
+state:
+
+```ts
+// my-orders-state.ts
+
+export type MyOrdersState = {
+  orders: Order[]
+  subpage: MyOrdersSubpage
+}
+
+export type MyOrdersSubpage =
+  | { kind: 'none' }
+  | { kind: 'cancelOrder'; order: PlacedOrder }
+```
+
+The subpage's own state is created when it opens, from its input, and dropped when it closes.
+
+### Input that loads later
+
+Sometimes the page does not have the subpage's input yet when it opens the subpage, and has
+to load it first. Then the page passes the input as a `Loadable`, a shell unit with three
+variants. This is for subpages that are not navigable. A
+[navigable subpage](#navigable-subpages) loads its own input.
+
+```ts
+// /common/units/loadable/loadable.ts
+
+// --- Unit ---
+
+export type Loadable<T, E> =
+  | { kind: 'loading' }
+  | { kind: 'success'; value: T }
+  | { kind: 'failure'; error: E }
+```
+
+The page always does the loading, and the subpage never loads its own input. The subpage
+shows each variant: something while it is loading, the failure as a value, like any other
+expected error, and itself once it is a success. It creates its store only on `success`,
+from the loaded value, so its state is still created from its input.
+
+```ts
+// my-orders-state.ts
+
+export type MyOrdersSubpage =
+  | { kind: 'none' }
+  | { kind: 'cancelOrder'; order: PlacedOrder }
+  | { kind: 'changeAddress'; addresses: Loadable<Address[], ListAddressesError> }
+```
+
+Here the cancel order subpage gets an order the page already has, while the change address
+subpage gets addresses the page is still loading.
+
+### Talking to the page
+
+A subpage talks to its page only through props. It gets its input as props, and reports back
+through `on` props, which the page turns into its own actions. A subpage never reads the
+page's store, and the page never reads the subpage's store. This keeps both reducers pure, and
+each can be tested without the other.
+
+```tsx
+// my-orders.tsx
+
+const MyOrdersView = () => {
+  useMyOrdersEffect()
+
+  const subpage = useMyOrdersState(state => state.subpage)
+  const dispatch = useMyOrdersDispatcher()
+
+  return (
+    <>
+      <MyOrdersList />
+      {subpage.kind === 'cancelOrder' && (
+        <CancelOrderSubpage
+          order={subpage.order}
+          onCancelled={order => dispatch({ kind: 'orderCancelled', order })}
+          onClosed={() => dispatch({ kind: 'subpageClosed' })}
+          ErrorBoundary={MyOrdersSubpageErrorBoundary}
+        />
+      )}
+    </>
+  )
+}
+```
+
+Reporting back to the page is a command of the subpage, handled in its `useXEffect` by calling
+the `on` prop. The reducer stays pure, and decides when to report, like any other command. The
+subpage view passes its `on` props to its `useXEffect`, and nothing else calls them.
+
+```ts
+// use-cancel-order-effect.ts
+
+const useCancelOrderEffect = ({ onCancelled, onClosed }: CancelOrderEffectProps) => {
+  const { cancelOrder } = useOrderUseCase()
+  const dispatch = useCancelOrderDispatcher()
+
+  useCancelOrderCommandListener(async (command) => {
+    switch (command.kind) {
+      case 'cancelOrder': {
+        const result = await cancelOrder({ orderId: command.orderId })
+        result.match({
+          ok: order => dispatch({ kind: 'cancelSucceeded', order }),
+          err: error => dispatch({ kind: 'cancelFailed', error }),
+        })
+        break
+      }
+      case 'reportCancelled': {
+        onCancelled(command.order)
+        break
+      }
+      case 'reportClosed': {
+        onClosed()
+        break
+      }
+    }
+  })
+}
+```
+
+### Navigable subpages
+
+A subpage can have its own URL. Give it one when a person should be able to:
+
+- link to it, or share it, such as an order detail drawer at `/orders/123`
+- refresh the browser and land back in it
+- close it with the back button
+
+A short-lived part, such as a confirmation dialog, has no URL. Opening it from a link or after
+a refresh would make no sense.
+
+Being navigable is the page's choice. The subpage's `index.tsx` is the same either way: it
+takes props. So one page can make a subpage navigable, and another can render it directly.
+
+Everything about a navigable subpage stays in its own scope: its state, actions, commands,
+and the loading of its own input. No page hands it input, so it loads it from its URL.
+
+A navigable subpage adds two files, a **location** unit and a **route entry**:
+
+```
+/order
+  /pages
+    /my-orders
+    /order-history
+  /subpages
+    /order-detail              # module scope: navigable from both pages
+      /units
+        order-detail-location.ts
+        order-detail-state.ts
+        order-detail-action.ts
+        order-detail-command.ts
+      /hooks
+        use-order-detail-effect.ts
+      /subpages                # its own subpages, navigable or not, the same way
+      index.tsx                # the subpage: props in
+      order-detail-route.tsx   # route entry: reads the URL, renders index.tsx
+      order-detail.tsx
+      order-detail-store.ts
+  order-routes.ts
+```
+
+#### Routes
+
+A navigable subpage is a child route of every page that makes it navigable, in the module's
+[routes file](#routes). Define the child route once, and nest it under each page.
+
+The routes file imports only entry files: the `index.tsx` of a page, and the route entry of a
+navigable subpage. It never reaches further into a page or a subpage.
+
+```tsx
+// order-routes.ts
+
+const MyOrdersPage = lazy(() => import('./pages/my-orders'))
+const OrderHistoryPage = lazy(() => import('./pages/order-history'))
+const OrderDetailRoute = lazy(() => import('./subpages/order-detail/order-detail-route'))
+
+const orderDetailChild: RouteObject = { path: ':orderId', element: <OrderDetailRoute /> }
+
+export const orderRoutes: RouteObject[] = [
+  { path: '/orders', element: <MyOrdersPage />, children: [orderDetailChild] },
+  { path: '/history', element: <OrderHistoryPage />, children: [orderDetailChild] },
+]
+```
+
+#### The page
+
+The page view marks where its child routes appear with an outlet. It passes the subpage's
+`on` props and error boundary through the outlet, since the router renders the subpage, not
+the page. The outlet's type, `OrderDetailOutlet`, belongs to the subpage. Import it with
+`import type`, so the lazy route entry is not loaded early.
+
+```tsx
+// /pages/my-orders/my-orders.tsx
+
+const MyOrdersView = () => {
+  useMyOrdersEffect()
+  const dispatch = useMyOrdersDispatcher()
+
+  const orderDetail: OrderDetailOutlet = {
+    onClosed: () => dispatch({ kind: 'orderDetailClosed' }),
+    onOrderChanged: order => dispatch({ kind: 'orderChanged', order }),
+    ErrorBoundary: MyOrdersSubpageErrorBoundary,
+  }
+
+  return (
+    <>
+      <MyOrdersList />
+      <Outlet context={orderDetail} />
+    </>
+  )
+}
+```
+
+The page opens and closes the subpage by navigating, relative to its own route. Navigation
+is a command handled in the page's `useXEffect`, with no use case. The back button changes the
+route too, and the router closes the subpage by itself.
+
+```ts
+// /pages/my-orders/units/my-orders-state.ts
+
+case 'orderPressed':
+  return [state, [{ kind: 'navigate', path: toOrderDetailPath({ orderId: action.orderId }) }]]
+case 'orderDetailClosed':
+  return [state, [{ kind: 'navigate', path: '.' }]]
+```
+
+#### Location
+
+The location unit holds what the URL says about the subpage. It is the only code that knows
+the names of the URL's parameters. The route entry reads the URL with its constructor, and
+pages build the path with its selector, so neither builds or reads the URL by hand.
+
+```ts
+// /subpages/order-detail/units/order-detail-location.ts
+
+// --- Unit ---
+
+export type OrderDetailLocation = {
+  orderId: OrderId
+}
+
+// --- Constructors ---
+
+export const parseOrderDetailLocation = (params: RouteParams): Result<OrderDetailLocation, ParseError> => ...
+
+// --- Selectors ---
+
+export const toOrderDetailPath = (location: OrderDetailLocation): string => ...
+```
+
+The routes file still writes the pattern, such as `:orderId`. A [routes test](#testing) keeps
+the two in step.
+
+#### Route entry
+
+The route entry is the only file that touches the router. It parses the URL, takes the
+outlet's props, and renders the subpage. The `key` gives a fresh subpage, with a fresh store,
+when the URL points to another order.
+
+```tsx
+// /subpages/order-detail/order-detail-route.tsx
+
+export type OrderDetailOutlet = {
+  onClosed: () => void
+  onOrderChanged: (order: Order) => void
+  ErrorBoundary?: ComponentType<PropsWithChildren>
+}
+
+const OrderDetailRoute = () => {
+  const params = useParams()
+  const outlet = useOutletContext<OrderDetailOutlet>()
+
+  return (
+    <OrderDetailSubpage
+      key={params.orderId}
+      location={parseOrderDetailLocation(params)}
+      {...outlet}
+    />
+  )
+}
+
+export default OrderDetailRoute
+```
+
+#### Loading its own input
+
+The subpage starts loading when its store is created, with an [init](#store) from its state
+unit. There is no `useEffect`. A URL that does not parse is a `failure`, shown like any other
+expected error.
+
+```ts
+// /subpages/order-detail/units/order-detail-state.ts
+
+// --- Unit ---
+
+export type OrderDetailState = {
+  order: Loadable<Order, OrderDetailError>
+}
+
+// --- Constructors ---
+
+export const initOrderDetail = (
+  location: Result<OrderDetailLocation, ParseError>,
+): [OrderDetailState, OrderDetailCommand[]] =>
+  location.match({
+    ok: ({ orderId }) => [{ order: { kind: 'loading' } }, [{ kind: 'loadOrder', orderId }]],
+    err: error => [{ order: { kind: 'failure', error } }, []],
+  })
+
+// --- Transformers ---
+
+export const orderDetailReducer = (
+  state: OrderDetailState,
+  action: OrderDetailAction,
+): [OrderDetailState, OrderDetailCommand[]] => {
+  switch (action.kind) {
+    case 'orderLoaded':
+      return [{ ...state, order: { kind: 'success', value: action.order } }, []]
+    case 'orderLoadFailed':
+      return [{ ...state, order: { kind: 'failure', error: action.error } }, []]
+    case 'closePressed':
+      return [state, [{ kind: 'reportClosed' }]]
+    // ...
+  }
+}
+```
+
+```tsx
+// /subpages/order-detail/index.tsx
+
+export const OrderDetailSubpage = ({
+  location,
+  onClosed,
+  onOrderChanged,
+  ErrorBoundary = Fragment,
+}: OrderDetailSubpageProps) => (
+  <ErrorBoundary>
+    <OrderDetailStoreProvider init={initOrderDetail(location)} config={storeConfig}>
+      <OrderDetailView onClosed={onClosed} onOrderChanged={onOrderChanged} />
+    </OrderDetailStoreProvider>
+  </ErrorBoundary>
+)
+```
+
+#### A subpage never navigates to its page
+
+Closing, and any other way of leaving, goes back to the page through an `on` prop, as in
+`closePressed` above. The page decides where to go. A subpage that navigates to its page
+would have to know the page's URL, and could not be used by a second page.
+
+### Subpage error boundary
+
+A subpage takes an optional `ErrorBoundary` prop, and wraps itself in it in its `index.tsx`.
+The page decides which one to pass:
+
+- **Pass one** so that a crash replaces only the subpage, for example by closing the modal
+  and showing a short message, while the rest of the page keeps working.
+- **Leave it out** and the error reaches the [page error boundary](#page-error-boundary).
+
+A subpage never picks its own error boundary. The same subpage can then be used by pages
+that handle a crash differently. Whatever is passed follows the same rules as the page error
+boundary: it catches, reports, renders a fallback, and never swallows an error silently.
+
+```tsx
+// /subpages/cancel-order/index.tsx
+
+type CancelOrderSubpageProps = {
+  order: PlacedOrder
+  onCancelled: (order: CancelledOrder) => void
+  onClosed: () => void
+  ErrorBoundary?: ComponentType<PropsWithChildren>
+}
+
+export const CancelOrderSubpage = ({
+  order,
+  onCancelled,
+  onClosed,
+  ErrorBoundary = Fragment,
+}: CancelOrderSubpageProps) => (
+  <ErrorBoundary>
+    <CancelOrderStoreProvider initialState={createCancelOrderState(order)} config={storeConfig}>
+      <CancelOrderView onCancelled={onCancelled} onClosed={onClosed} />
+    </CancelOrderStoreProvider>
+  </ErrorBoundary>
+)
 ```
 
 ---
@@ -693,6 +1139,11 @@ with mocking used sparingly.
 
 - **Page-level units**, such as state, actions, commands, and the reducer, are units. Test
   them as pure operators. Most of a page's logic lives here, so most of its tests do too.
+  The units of a subpage are tested the same way, apart from its page.
+- **Routes** get one test for each navigable subpage. It goes to a path built with the
+  subpage's location selector, such as `toOrderDetailPath`, and checks that the route entry
+  parses it as a success. This keeps the pattern in the routes file and the location unit in
+  step.
 - **Presentational components** are tested like pure functions: given these props, render
   this, and report these events.
 - **Container components** get one test case that renders them with their providers.
@@ -722,6 +1173,16 @@ See [Testing framework units](./testing.md#testing-framework-units).
 | Store scope | Page-level by default, module or app-level only when state is genuinely shared |
 | Lazy pages | Always use lazy imports in the routes file |
 | Commands | Handled in `useXEffect`, only created when the page has commands |
+| Subpages | A part of a page with its own state and actions, built like a small page, at the narrowest scope that covers its pages |
+| Subpage boundary | Talks to its page only through props, and neither reads the other's store |
+| Subpage error boundary | Optional, passed in by the page through the `ErrorBoundary` prop, never picked by the subpage |
+| Subpage input that loads later | For a subpage that is not navigable, the page loads it and passes it as a `Loadable`, with `loading`, `success`, and `failure` variants |
+| Navigable subpages | Only when a person should link to it, refresh into it, or close it with back. A child route of each page that makes it navigable, defined once in the routes file |
+| Navigable subpage scope | Its state, actions, commands, and the loading of its own input stay in the subpage |
+| Route entry | The only file of a navigable subpage that touches the router, gets its props from the outlet |
+| Location unit | The only code that knows the URL's parameter names, read by the route entry, built by pages |
+| Leaving a subpage | Through an `on` prop, a subpage never navigates to its page |
+| Store init | `init` gives the first state and the first commands, work never starts in `useEffect` |
 | Use case injection | Through context, never imported directly inside components or hooks |
 | Constructor injection | Contract implementations use it, never call infrastructure directly without deps |
 | Implementation names | `{contract-name}.{tech}.ts`, such as `find-user-by-id.http.ts` |
