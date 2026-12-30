@@ -70,7 +70,7 @@ Each part of the domain model has a usual place.
 | Rule | An operator, or a check in a use case | See [Where a rule goes](#where-a-rule-goes) |
 | Workflow | A use case that changes something | See [Workflows and views](#workflows-and-views) |
 | View | A use case that reads | See [Workflows and views](#workflows-and-views) |
-| What can go wrong | The use case's error union | Each error names its rule |
+| What can go wrong | The use case's responses | Each response names its rule |
 | What follows | Events | See [Events](../../code/architecture-core.md#events) |
 | Another system as an actor | A contract | The shell implements it |
 | Trigger and actor | A shell variant | See [Shell](#shell) |
@@ -85,9 +85,11 @@ Try these places in order. Stop at the first one that fits.
    cannot be cancelled at all. See
    [Make invalid state impossible](../../code/architecture-unit.md#make-invalid-state-impossible).
 2. **An operator of a unit.** A rule about one domain object goes in a selector or a
-   transformer of its unit.
+   transformer of its unit. See [Operators](../../code/architecture-unit.md#operators).
 3. **A use case.** A rule that spans several units, needs data from outside, or depends on
-   who is asking, goes in the use case. Who may do what is always decided here.
+   who is asking, goes in the use case. Who may do what is always decided here. See
+   [Use cases](../../code/architecture-core.md#use-cases) and
+   [Authentication and authorization](../../code/architecture-shell-server.md#authentication-and-authorization).
 
 A rule never goes in the shell. A contract may filter or save by what the use case passes
 it, but the use case decides what to pass. For example, the use case reads the customer from
@@ -97,13 +99,13 @@ the actor and asks for that customer's orders. The contract only fetches them.
 
 Both become use cases. They differ in what the use case does.
 
-| | Workflow | View |
-|---|---|---|
-| Use case name | A domain verb, such as `cancelOrder` | `get` or `list`, such as `listCustomerOrders` |
-| Operators it uses | Transformers and selectors | Selectors |
-| Contracts | Reads, and one save per change that must happen together | Reads only |
-| Transactions | See [Transactions](../../code/architecture-core.md#transactions-and-consistency) | None |
-| Events | One for each item under "What follows" | None |
+| | Workflow | View | See |
+|---|---|---|---|
+| Use case name | A domain verb, such as `cancelOrder` | `get` or `list`, such as `listCustomerOrders` | [Use cases](../../code/naming.md#use-cases) |
+| Operators it uses | Transformers and selectors | Selectors | [Operators](../../code/architecture-unit.md#operators) |
+| Contracts | Reads, and one save per change that must happen together | Reads only | [Contracts](../../code/architecture-core.md#contracts) |
+| Transactions | One contract per change, and a version field for changes made at the same time | None | [Transactions](../../code/architecture-core.md#transactions-and-consistency) |
+| Events | One for each item under "What follows" | None | [Events](../../code/architecture-core.md#events) |
 
 A view that sums up a lot of data, such as a monthly report, may be too large to load into
 the app. Then the contract may do the counting in the database. This puts a rule in the
@@ -126,7 +128,9 @@ The trigger and the actor decide which shell variants a slice needs.
 
 Fill in only the variants the slice needs. A slice triggered by time has no screen.
 
-For every variant, write down where data enters and where it is parsed. See
+For every variant, write down **where data comes from**: each piece of data the use case
+needs, where the shell gets it, and where it is parsed. For example, the order id comes from
+the route path, and the customer comes from the session. See
 [Parse at the edge](../../code/architecture.md#parse-at-the-edge).
 
 ### UI
@@ -134,38 +138,44 @@ For every variant, write down where data enters and where it is parsed. See
 The design describes the **structure** of the screen, not its look. Layout, colors, and
 wording belong to screen design, which can be linked from the design but is not part of it.
 
-For each page the slice touches, write down:
+Start with the **screens** the slice touches. A screen is a page, or a part of a page with
+its own state and actions, such as a modal, a panel, or a drawer. A part of a page is still a
+screen of its own, and names the page it belongs to.
+
+For each screen, write down:
 
 | Part | Comes from |
 |---|---|
-| Page and route | A workflow step or a view where the actor is a person |
-| What the page shows | The view, and selectors of the units, such as `canBeCancelled` |
-| Actions | What the person can do, from the workflow steps |
-| Commands | Which use case each command calls |
-| Error outcomes | What the page does for **each** error of each use case it calls |
+| Screen, and how it opens | A route for a page, or an action on its page for a part of one |
+| What it shows | The views it serves, and the core units and operators it uses to work things out, such as `canBeCancelled` |
+| Actions | What the person can do, from the workflow steps, and what each changes on the screen |
+| Commands | The work an action asks for, and what handles it: a use case, or the shell, such as navigation |
+| Responses | What the screen does for **each** response of each use case it calls |
 | Screen behavior | Items from "Left for step 2", such as sorting or a disabled button |
+
+Not every action asks for a command, and not every command calls a use case.
 
 Two rules for the UI:
 
-- **Every error has an outcome.** For each use case a page calls, every case of its error
-  union has a written outcome on that page. An error with no outcome is a screen nobody
-  designed.
+- **Every response has an outcome.** For each use case a screen calls, every response, the
+  success and each error, has a written outcome on that screen. A response with no outcome
+  is a screen nobody designed.
 - **The UI never repeats a rule.** When the page needs to know whether an order can be
   cancelled, it calls the core selector. It does not work it out again. Checking a form
   before sending it uses the same core units and parsers as the use case.
 
-A page may serve several slices. Design it with the first slice, and let later slices add
+A screen may serve several slices. Design it with the first slice, and let later slices add
 to it.
 
 ### Server, consumer, and cron
 
 | Variant | Write down |
 |---|---|
-| [Server](../../code/architecture-shell-server.md) | Each route and the use case it calls, who may call it, and the HTTP response for each error |
-| [Consumer](../../code/architecture-shell-consumer.md) | Each message and the use case it calls, and the message outcome for each error |
-| [Cron](../../code/architecture-shell-cron.md) | Each schedule and the use case it calls, and the job outcome for each error |
+| [Server](../../code/architecture-shell-server.md) | Each route and the use case it calls, who may call it, and the HTTP response for each response of the use case |
+| [Consumer](../../code/architecture-shell-consumer.md) | Each message and the use case it calls, and the message outcome for each response |
+| [Cron](../../code/architecture-shell-cron.md) | Each schedule and the use case it calls, and the job outcome for each response |
 
-As in the UI, every error of every use case called has an outcome.
+As in the UI, every response of every use case called has an outcome.
 
 ---
 
@@ -177,8 +187,8 @@ As in the UI, every error of every use case called has an outcome.
    one to the module map.
 3. **Design the units.** One unit per domain object the slice touches, with its states and
    the operators the slice needs.
-4. **Design the use case.** Its request, response, and error union. Name the rule behind
-   each error.
+4. **Design the use case.** Its request and its responses, the success and each error.
+   Name the rule behind each response.
 5. **Design the contracts.** What the use case needs from outside, and what must be saved
    together. Add the events from "What follows".
 6. **Design the shell.** Pick the variants, then fill in each one.
@@ -192,24 +202,34 @@ Expect to go back and forth between 3, 4, and 5.
 ## How detailed
 
 Write types, not code. A design names every unit, operator, use case, contract, and event,
-and sketches their types in TypeScript. It never shows how a function works inside.
+and describes their types. It never shows how a function works inside.
 
-```ts
-// ✅ DO
+The design does not use the language of the code. Step 3 turns it into code, following the
+code documents.
 
-type CancelOrder = (request: CancelOrderRequest) => Promise<Result<CancelledOrder, CancelOrderError>>
+- **Records and unions** are tables: one for the fields, and one for the variants.
+- **Functions** are signatures in an ML-like notation.
 
-type CancelOrderError =
-  | { kind: 'orderNotFound' }
-  | { kind: 'forbidden' }           // R3
-  | { kind: 'alreadyShipped' }      // R1
+| Notation | Means |
+|---|---|
+| `a -> b` | A function from `a` to `b`. `a -> b -> c` takes `a` and `b` |
+| `Result a e` | Either a success `a` or an error `e` |
+| `Option a` | Either an `a` or nothing |
+| `Async a` | An `a` that comes later, after waiting on the outside world |
+| `List a` | A list of `a` |
 
-// ❌ DON'T
+```
+✅ DO
 
-const cancelOrder = async (request) => {
-  const order = await deps.findOrderById(request.orderId)
-  // ...
-}
+cancelOrder : CancelOrderRequest -> Async (Result CancelledOrder CancelOrderError)
+cancel      : PlacedOrder -> Date -> CancelledOrder
+isOwnedBy   : Order -> CustomerId -> Bool
+
+❌ DON'T
+
+cancelOrder request =
+  order <- findOrderById request.orderId
+  ...
 ```
 
 Too little detail leaves design choices to step 3. Too much turns step 2 into step 3.
@@ -228,7 +248,7 @@ Too little detail leaves design choices to step 3. Too much turns step 2 into st
   as a retry limit or a route path, goes under **Decisions** with one line on why.
 - **Keep the rule numbers.** Cite them wherever a rule is decided, so later steps and tests
   can find them.
-- **Use the business's words** for units, operators, use cases, and errors.
+- **Use the business's words** for units, operators, use cases, and responses.
 
 ---
 
@@ -250,12 +270,12 @@ Do this check for the slice before it goes to step 3.
 
 - [ ] Every rule in the slice has one home, and the rule table says where
 - [ ] No business rule is decided in the shell, except under **Decisions** with a reason
-- [ ] The slice has a use case, with its request, response, and error union
-- [ ] Every error names the rule behind it, or says it is not a business rule
+- [ ] The slice has a use case, with its request and its responses
+- [ ] Every response names the rule behind it, or says it is not a business rule
 - [ ] Every item under "What follows" has an event
 - [ ] Modules reach each other only through contracts, and the module map is up to date
-- [ ] Every shell variant the slice needs is filled in, with where data is parsed
-- [ ] Every error of every use case called has an outcome in each shell that calls it
+- [ ] Every shell variant the slice needs is filled in, with where its data comes from
+- [ ] Every response of every use case called has an outcome in each shell that calls it
 - [ ] Every "Left for step 2" item of the slice has a place, or a reason why not
 - [ ] No open question blocks this slice
 - [ ] A person has read it and agrees
