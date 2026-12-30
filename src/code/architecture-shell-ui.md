@@ -70,7 +70,7 @@ A UI shell is a client app in `apps/`. Code shared with other client apps goes i
 /apps/web/src
   main.tsx             # entry point, builds config, contracts, use cases, and router, renders the app
   /common              # optional, shared across all modules
-    /units             # e.g. Config
+    /units             # e.g. Config, Loadable
   /module-name
     /pages
       /login
@@ -431,6 +431,40 @@ export type MyOrdersSubpage =
 
 The subpage's own state is created when it opens, from its input, and dropped when it closes.
 
+### Input that loads later
+
+Sometimes the page does not have the subpage's input yet when it opens the subpage, and has
+to load it first. Then the page passes the input as a `Loadable`, a shell unit with three
+variants:
+
+```ts
+// /common/units/loadable/loadable.ts
+
+// --- Unit ---
+
+export type Loadable<T, E> =
+  | { kind: 'loading' }
+  | { kind: 'success'; value: T }
+  | { kind: 'failure'; error: E }
+```
+
+The page always does the loading, and the subpage never loads its own input. The subpage
+shows each variant: something while it is loading, the failure as a value, like any other
+expected error, and itself once it is a success. It creates its store only on `success`,
+from the loaded value, so its state is still created from its input.
+
+```ts
+// my-orders-state.ts
+
+export type MyOrdersSubpage =
+  | { kind: 'none' }
+  | { kind: 'cancelOrder'; order: PlacedOrder }
+  | { kind: 'orderDetail'; order: Loadable<Order, GetOrderError> }
+```
+
+Here the cancel order subpage gets an order the page already has, while the order detail
+subpage gets one the page is still loading.
+
 ### Talking to the page
 
 A subpage talks to its page only through props. It gets its input as props, and reports back
@@ -494,6 +528,70 @@ const useCancelOrderEffect = ({ onCancelled, onClosed }: CancelOrderEffectProps)
       }
     }
   })
+}
+```
+
+### Navigable subpages
+
+A subpage can have its own URL. Give it one when a person should be able to:
+
+- link to it, or share it, such as an order detail drawer at `/orders/123`
+- refresh the browser and land back in it
+- close it with the back button
+
+A short-lived part, such as a confirmation dialog, has no URL. Opening it from a link or after
+a refresh would make no sense.
+
+Being navigable is the page's choice. The subpage does not know about it: its props are the
+same either way. The page still decides whether the subpage is open. Only the source of that
+decision changes, from the page's own actions to the URL.
+
+1. **The page's route covers the subpage's path.** The page and its subpage are one route, so
+   the page still renders the subpage itself and passes its props.
+2. **The URL is parsed where it is read.** The page reads the route parameter, parses it with
+   a parse operator such as `parseOrderId`, and dispatches the result as a page action, such
+   as `routeChanged`. See [Parse at the edge](#parse-at-the-edge).
+3. **The reducer opens the subpage from that action.** The URL only carries an id, so the
+   page sets the input to `loading` and asks for a command to load it. When the page already
+   holds the data, such as an order from its list, it goes straight to `success`.
+4. **Opening and closing are navigation.** The reducer asks for a navigation command, and
+   `useXEffect` hands it to the router. No use case is involved. The back button changes the
+   route, which closes the subpage through the same `routeChanged` action.
+
+```ts
+// order-routes.ts
+
+const MyOrdersPage = lazy(() => import('./pages/my-orders'))
+
+export const orderRoutes: RouteObject[] = [
+  { path: '/orders/:orderId?', element: <MyOrdersPage /> },
+]
+```
+
+```ts
+// my-orders-state.ts
+
+// --- Transformers ---
+
+export const myOrdersReducer = (
+  state: MyOrdersState,
+  action: MyOrdersAction,
+): [MyOrdersState, MyOrdersCommand[]] => {
+  switch (action.kind) {
+    case 'routeChanged':
+      return action.orderId.match({
+        none: () => [{ ...state, subpage: { kind: 'none' } }, []],
+        some: orderId => [
+          { ...state, subpage: { kind: 'orderDetail', order: { kind: 'loading' } } },
+          [{ kind: 'loadOrder', orderId }],
+        ],
+      })
+    case 'orderPressed':
+      return [state, [{ kind: 'navigate', path: `/orders/${action.orderId}` }]]
+    case 'subpageClosed':
+      return [state, [{ kind: 'navigate', path: '/orders' }]]
+    // ...
+  }
 }
 ```
 
@@ -899,6 +997,8 @@ See [Testing framework units](./testing.md#testing-framework-units).
 | Subpages | A part of a page with its own state and actions, built like a small page, at the narrowest scope that covers its pages |
 | Subpage boundary | Talks to its page only through props, and neither reads the other's store |
 | Subpage error boundary | Optional, passed in by the page through the `ErrorBoundary` prop, never picked by the subpage |
+| Subpage input that loads later | The page loads it and passes it as a `Loadable`, with `loading`, `success`, and `failure` variants |
+| Navigable subpages | Only when a person should link to it, refresh into it, or close it with back. The page's choice, read from the URL, opened and closed by navigation |
 | Use case injection | Through context, never imported directly inside components or hooks |
 | Constructor injection | Contract implementations use it, never call infrastructure directly without deps |
 | Implementation names | `{contract-name}.{tech}.ts`, such as `find-user-by-id.http.ts` |
