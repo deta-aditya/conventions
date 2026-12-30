@@ -315,6 +315,7 @@ A file name has two kinds of suffix:
 | `{module-name}-schedules.ts` | The job schedules of a module | `order-schedules.ts` |
 | `{module-name}-subscriptions.ts` | The message subscriptions of a module | `inventory-subscriptions.ts` |
 | `{name}-store.ts` | A store | `login-store.ts` |
+| `{subpage-name}-route.tsx` | The route entry of a navigable subpage | `order-detail-route.tsx` |
 | `{component-name}-styles.ts` | The styles of a component | `text-input-styles.ts` |
 | `use-{name}.ts` | A hook | `use-login-effect.ts` |
 | `{name}-handler.ts` | A server request handler or a message handler | `place-order-handler.ts` |

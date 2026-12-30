@@ -20,8 +20,15 @@ the [README](README.md#versioning).
 - [Subpages](src/code/architecture-shell-ui.md#subpages): a part of a page with its own
   state and actions, such as a modal or a panel. It is built like a small page, talks to its
   page only through props, and takes an optional error boundary from the page.
-  Input that loads later is passed as a `Loadable`. A subpage can be navigable, which is the
-  page's choice.
+  Input that loads later is passed as a `Loadable`.
+- Navigable subpages: a child route of each page that makes it navigable. It has a route entry
+  and a location unit, loads its own input, and never navigates to its page.
+- Store `init`: the first state and the first commands, so work starts when the store is
+  created, never in `useEffect`.
+
+**Naming**
+
+- `{subpage-name}-route.tsx` for the route entry of a navigable subpage.
 
 **Process**
 
