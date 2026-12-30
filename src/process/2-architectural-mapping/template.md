@@ -129,8 +129,8 @@ Fill in only the variants this slice needs. Remove the rest.
 |---|---|---|---|
 | My orders | Page, at `/orders` | Navigation | The view My orders, in `my-orders.md` |
 
-A part of a page, such as a modal or a panel, is a screen of its own. List it here with the
-page it opens from, and give it its own section.
+A subpage, such as a modal or a panel, is a screen of its own. List it here with the kind
+`Subpage of {page}`, say which action opens it, and give it its own section.
 
 #### My orders
 

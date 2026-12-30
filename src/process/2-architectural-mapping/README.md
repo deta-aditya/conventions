@@ -138,9 +138,10 @@ the route path, and the customer comes from the session. See
 The design describes the **structure** of the screen, not its look. Layout, colors, and
 wording belong to screen design, which can be linked from the design but is not part of it.
 
-Start with the **screens** the slice touches. A screen is a page, or a part of a page with
-its own state and actions, such as a modal, a panel, or a drawer. A part of a page is still a
-screen of its own, and names the page it belongs to.
+Start with the **screens** the slice touches. A screen is either a page or a **subpage**. A
+subpage is a part of a page with its own state and actions, such as a modal, a panel, or a
+drawer. It is designed as a screen of its own, and names the page it belongs to. See
+[Subpages](../../code/architecture-shell-ui.md#subpages).
 
 For each screen, write down:
 
