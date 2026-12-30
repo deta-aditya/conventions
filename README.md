@@ -29,7 +29,7 @@ Start with [Architecture](src/code/architecture.md), then read the rest as neede
 | [Architecture: Repository](src/code/architecture-repository.md) | `apps/` and `packages/`, package categories, import rules, package exports, and the conventions version |
 | [Architecture: Unit](src/code/architecture-unit.md) | Units, operators, and extensions, the building blocks used in every layer |
 | [Architecture: Core](src/code/architecture-core.md) | Extensions, units, contracts, use cases, transactions, and events in the core |
-| [Architecture: UI Shell](src/code/architecture-shell-ui.md) | Pages, page error boundaries, stores, commands, initialization, use case providers, and contract implementations |
+| [Architecture: UI Shell](src/code/architecture-shell-ui.md) | Pages, subpages, page error boundaries, stores, commands, initialization, use case providers, and contract implementations |
 | [Architecture: Server Shell](src/code/architecture-shell-server.md) | Configuration, initialization, routes, handlers, DTOs, error mapping, and authentication |
 | [Architecture: Consumer Shell](src/code/architecture-shell-consumer.md) | Subscriptions, message handlers, message outcomes, retries, duplicate and out-of-order messages, and the outbox publisher |
 | [Architecture: Cron Shell](src/code/architecture-shell-cron.md) | Schedules, jobs, job outcomes, missed, repeated, and overlapping runs, and monitoring |

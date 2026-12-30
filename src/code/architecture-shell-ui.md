@@ -83,10 +83,12 @@ A UI shell is a client app in `apps/`. Code shared with other client apps goes i
           use-login-effect.ts
         /components    # page-scoped presentational components
         /containers    # page-scoped container components
+        /subpages      # page-scoped subpages, such as modals and panels
         index.tsx      # sets up the page: providers, error boundary, anything else needed
         login.tsx      # page view component
         login-store.ts # createStore call for this page
         login-styles.ts
+    /subpages          # module-scoped subpages
     /components        # module-scoped presentational components
       /auth-error-panel
         index.ts
@@ -359,6 +361,177 @@ const useLoginEffect = () => {
     }
   })
 }
+```
+
+---
+
+## Subpages
+
+A subpage is a part of a page with its own state and actions, such as a modal, a panel, or a
+drawer. It is built like a small page that lives inside a page.
+
+Use a subpage only when the part has state and actions of its own. A part that only shows the
+page's state and dispatches the page's actions is a
+[container component](#container-components).
+
+### Structure
+
+A subpage has the same parts as a page: its own units for state, actions, and commands, with
+the reducer in the state unit, its own store, a view, and a `useXEffect` hook when it has
+commands. Its `index.tsx` sets it up, like a page's.
+
+```
+/pages
+  /my-orders
+    /subpages
+      /cancel-order
+        /units
+          cancel-order-state.ts
+          cancel-order-action.ts
+          cancel-order-command.ts
+        /hooks
+          use-cancel-order-effect.ts
+        /components
+        /containers
+        index.tsx            # sets up the subpage: store provider, error boundary from props
+        cancel-order.tsx     # subpage view component
+        cancel-order-store.ts
+    index.tsx
+    my-orders.tsx
+    my-orders-store.ts
+```
+
+A subpage lives at the narrowest scope that covers every page using it, the same as
+[components](#components):
+
+| Scope | Location | Used by |
+|---|---|---|
+| Module | `/module-name/subpages` | Any page in the module |
+| Page | `/module-name/pages/page-name/subpages` | Only that page |
+
+Start at the page scope. Move a subpage up when a second page needs it.
+
+### Opening and closing
+
+The page decides whether a subpage is open, and with what input. That is part of the page's
+state:
+
+```ts
+// my-orders-state.ts
+
+export type MyOrdersState = {
+  orders: Order[]
+  subpage: MyOrdersSubpage
+}
+
+export type MyOrdersSubpage =
+  | { kind: 'none' }
+  | { kind: 'cancelOrder'; order: PlacedOrder }
+```
+
+The subpage's own state is created when it opens, from its input, and dropped when it closes.
+
+### Talking to the page
+
+A subpage talks to its page only through props. It gets its input as props, and reports back
+through `on` props, which the page turns into its own actions. A subpage never reads the
+page's store, and the page never reads the subpage's store. This keeps both reducers pure, and
+each can be tested without the other.
+
+```tsx
+// my-orders.tsx
+
+const MyOrdersView = () => {
+  useMyOrdersEffect()
+
+  const subpage = useMyOrdersState(state => state.subpage)
+  const dispatch = useMyOrdersDispatcher()
+
+  return (
+    <>
+      <MyOrdersList />
+      {subpage.kind === 'cancelOrder' && (
+        <CancelOrderSubpage
+          order={subpage.order}
+          onCancelled={order => dispatch({ kind: 'orderCancelled', order })}
+          onClosed={() => dispatch({ kind: 'subpageClosed' })}
+          ErrorBoundary={MyOrdersSubpageErrorBoundary}
+        />
+      )}
+    </>
+  )
+}
+```
+
+Reporting back to the page is a command of the subpage, handled in its `useXEffect` by calling
+the `on` prop. The reducer stays pure, and decides when to report, like any other command. The
+subpage view passes its `on` props to its `useXEffect`, and nothing else calls them.
+
+```ts
+// use-cancel-order-effect.ts
+
+const useCancelOrderEffect = ({ onCancelled, onClosed }: CancelOrderEffectProps) => {
+  const { cancelOrder } = useOrderUseCase()
+  const dispatch = useCancelOrderDispatcher()
+
+  useCancelOrderCommandListener(async (command) => {
+    switch (command.kind) {
+      case 'cancelOrder': {
+        const result = await cancelOrder({ orderId: command.orderId })
+        result.match({
+          ok: order => dispatch({ kind: 'cancelSucceeded', order }),
+          err: error => dispatch({ kind: 'cancelFailed', error }),
+        })
+        break
+      }
+      case 'reportCancelled': {
+        onCancelled(command.order)
+        break
+      }
+      case 'reportClosed': {
+        onClosed()
+        break
+      }
+    }
+  })
+}
+```
+
+### Subpage error boundary
+
+A subpage takes an optional `ErrorBoundary` prop, and wraps itself in it in its `index.tsx`.
+The page decides which one to pass:
+
+- **Pass one** so that a crash replaces only the subpage, for example by closing the modal
+  and showing a short message, while the rest of the page keeps working.
+- **Leave it out** and the error reaches the [page error boundary](#page-error-boundary).
+
+A subpage never picks its own error boundary. The same subpage can then be used by pages
+that handle a crash differently. Whatever is passed follows the same rules as the page error
+boundary: it catches, reports, renders a fallback, and never swallows an error silently.
+
+```tsx
+// /subpages/cancel-order/index.tsx
+
+type CancelOrderSubpageProps = {
+  order: PlacedOrder
+  onCancelled: (order: CancelledOrder) => void
+  onClosed: () => void
+  ErrorBoundary?: ComponentType<PropsWithChildren>
+}
+
+export const CancelOrderSubpage = ({
+  order,
+  onCancelled,
+  onClosed,
+  ErrorBoundary = Fragment,
+}: CancelOrderSubpageProps) => (
+  <ErrorBoundary>
+    <CancelOrderStoreProvider initialState={createCancelOrderState(order)} config={storeConfig}>
+      <CancelOrderView onCancelled={onCancelled} onClosed={onClosed} />
+    </CancelOrderStoreProvider>
+  </ErrorBoundary>
+)
 ```
 
 ---
@@ -693,6 +866,7 @@ with mocking used sparingly.
 
 - **Page-level units**, such as state, actions, commands, and the reducer, are units. Test
   them as pure operators. Most of a page's logic lives here, so most of its tests do too.
+  The units of a subpage are tested the same way, apart from its page.
 - **Presentational components** are tested like pure functions: given these props, render
   this, and report these events.
 - **Container components** get one test case that renders them with their providers.
@@ -722,6 +896,9 @@ See [Testing framework units](./testing.md#testing-framework-units).
 | Store scope | Page-level by default, module or app-level only when state is genuinely shared |
 | Lazy pages | Always use lazy imports in the routes file |
 | Commands | Handled in `useXEffect`, only created when the page has commands |
+| Subpages | A part of a page with its own state and actions, built like a small page, at the narrowest scope that covers its pages |
+| Subpage boundary | Talks to its page only through props, and neither reads the other's store |
+| Subpage error boundary | Optional, passed in by the page through the `ErrorBoundary` prop, never picked by the subpage |
 | Use case injection | Through context, never imported directly inside components or hooks |
 | Constructor injection | Contract implementations use it, never call infrastructure directly without deps |
 | Implementation names | `{contract-name}.{tech}.ts`, such as `find-user-by-id.http.ts` |
