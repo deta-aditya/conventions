@@ -125,12 +125,16 @@ Fill in only the variants this slice needs. Remove the rest.
 
 **Screens:**
 
-| Screen | Kind | Opens from | First designed in |
-|---|---|---|---|
-| My orders | Page, at `/orders` | Navigation | The view My orders, in `my-orders.md` |
+| Screen | Kind | Opens from | First designed in | Layout |
+|---|---|---|---|---|
+| My orders | Page, at `/orders` | Navigation | The view My orders, in `my-orders.md` | Link to the design tool, `agreed` |
 
 A subpage, such as a modal or a panel, is a screen of its own. List it here with the kind
 `Subpage of {page}`, say which action opens it, and give it its own section.
+
+The layout column links each screen to its layout from
+[b. Screen layout](../b-screen-layout/README.md), with its status: `draft` or `agreed`. Leave
+it empty until the layout is started.
 
 #### My orders
 

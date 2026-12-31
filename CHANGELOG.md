@@ -42,6 +42,12 @@ the [README](README.md#versioning).
   and views as use cases, the shell and UI structure, how detailed a design is, and a check.
 - A [technical design template](src/process/2-architectural-mapping/template.md) and a module
   map in `docs/design/modules.md`.
+- A design track next to the numbered steps, with lettered steps:
+  [a. Visual foundation](src/process/a-visual-foundation/README.md) and
+  [b. Screen layout](src/process/b-screen-layout/README.md).
+- Step 1 treats screens drawn before it like existing software, as a source of `found`
+  rules. The section is now "Existing software and designs".
+- Step 2's UI section is the brief for screen layout, and each screen links to its layout.
 
 ---
 

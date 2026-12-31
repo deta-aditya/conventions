@@ -19,6 +19,8 @@ The documents come in two groups: how to decide what to build, and how the code 
 | [Process](src/process/README.md) | The steps from the business to working software, working in slices, and going back |
 | [Step 1: Domain discovery](src/process/1-domain-discovery/README.md) | Finding the business's words, rules, workflows, and views, with a [domain model template](src/process/1-domain-discovery/template.md) |
 | [Step 2: Architectural mapping](src/process/2-architectural-mapping/README.md) | Giving every part of the domain model one place in the architecture, including the UI, with a [technical design template](src/process/2-architectural-mapping/template.md) |
+| [Design a: Visual foundation](src/process/a-visual-foundation/README.md) | The tokens and components every screen uses |
+| [Design b: Screen layout](src/process/b-screen-layout/README.md) | Arranging each screen from the step 2 brief, with every state drawn |
 
 ### Code
 

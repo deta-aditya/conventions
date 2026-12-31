@@ -20,7 +20,6 @@ not change them.
 - The [code](../../code/architecture.md) documents
 - The designs of earlier slices, under `docs/design/`
 - The existing software, if you are refactoring
-- Screen designs, if the slice has a screen and someone has drawn it
 
 An AI agent needs this document, the [template](./template.md), the code documents, and the
 domain model.
@@ -135,8 +134,10 @@ the route path, and the customer comes from the session. See
 
 ### UI
 
-The design describes the **structure** of the screen, not its look. Layout, colors, and
-wording belong to screen design, which can be linked from the design but is not part of it.
+The design describes the **structure** of the screen, not its look. The UI section is the
+brief for [b. Screen layout](../b-screen-layout/README.md), which arranges each screen using
+the [visual foundation](../a-visual-foundation/README.md). Each screen links to its layout
+once there is one.
 
 Start with the **screens** the slice touches. A screen is either a page or a **subpage**. A
 subpage is a part of a page with its own state and actions, such as a modal, a panel, or a
