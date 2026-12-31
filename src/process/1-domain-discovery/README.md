@@ -18,6 +18,7 @@ design software.
 - A short description of the software: what it is for and who uses it
 - A person who knows the business and can answer questions
 - The existing software, if you are refactoring
+- Screens drawn before this step, such as those that come with the product requirements
 
 An AI agent needs this document, the [template](./template.md), and the description.
 
@@ -108,17 +109,25 @@ Expect a lot of going back and forth between 3, 4, and 5.
 
 ---
 
-## Refactoring existing software
+## Existing software and designs
 
-The existing software is a source of questions, not of answers.
+Existing software, and screens drawn before this step, are a source of questions, not of
+answers.
 
-1. Read it and collect how it behaves.
+1. Read the software, or look at the screens, and collect how they behave.
 2. Apply the screen test to each behavior.
-3. Mark each rule you take from the code as `found`.
+3. Mark each rule you take from them as `found`.
 4. Ask a person whether it is a real rule. Then mark it `confirmed`, or remove it.
 
 Old code holds accidents and bugs next to real rules. Do not describe the code back as if it
 were the business.
+
+Screens hide rules in what they show and hide. A cancel button on some orders and not others
+is a rule. A word on a screen is a candidate for the language, not a settled term. Screens
+also point to views: a list of orders means someone needs to see their orders.
+
+The screens are not thrown away. They come back in
+[b. Screen layout](../b-screen-layout/README.md), where they are checked against step 2.
 
 ---
 
